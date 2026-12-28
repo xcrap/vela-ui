@@ -1,0 +1,133 @@
+// A component returns Html. Only trusted markup belongs in the constructor.
+// Use label() to render arbitrary user text, and join() for adjacent fragments.
+struct Html {
+    markup: string
+}
+
+fn empty() -> Html {
+    return Html("")
+}
+
+fn label(value: string) -> Html {
+    return Html(escapeHtml(value))
+}
+
+fn join(left: Html, right: Html) -> Html {
+    return Html(left.markup + right.markup)
+}
+
+fn masthead(brand: string, section: string, stamp: string) -> Html {
+    return Html("<header><b><i class='mark' aria-hidden='true'></i>" + escapeHtml(brand) +
+        "</b><span>" + escapeHtml(section) + "</span><small>" + escapeHtml(stamp) + "</small></header>")
+}
+
+fn heading(title: string, subtitle: string) -> Html {
+    return Html("<h1>" + escapeHtml(title) + "</h1><p>" + escapeHtml(subtitle) + "</p>")
+}
+
+fn paragraph(value: string) -> Html {
+    return Html("<p>" + escapeHtml(value) + "</p>")
+}
+
+fn details(summary: string, content: Html) -> Html {
+    return Html("<details><summary>" + escapeHtml(summary) + "</summary>" + content.markup + "</details>")
+}
+
+// Keep style tokens closed, even when supplied by external data.
+fn tone(name: string) -> string {
+    if name == "green" || name == "blue" || name == "orange" || name == "red" {
+        return name
+    }
+    return "neutral"
+}
+
+fn badge(value: string, color: string) -> Html {
+    return Html("<span class='badge " + tone(color) + "'>" + escapeHtml(value) + "</span>")
+}
+
+fn key(value: string, color: string) -> Html {
+    return Html("<span class='key " + tone(color) + "'>" + escapeHtml(value) + "</span>")
+}
+
+fn metric(title: string, value: string, color: string) -> Html {
+    return Html("<div class='metric " + tone(color) + "'><dt>" + escapeHtml(title) +
+        "</dt><dd>" + escapeHtml(value) + "</dd></div>")
+}
+
+fn metrics(items: Html) -> Html {
+    return Html("<dl>" + items.markup + "</dl>")
+}
+
+fn bar(title: string, value: string, maximum: string, color: string) -> Html {
+    return Html("<progress aria-label='" + escapeHtml(title) + "' class='" + tone(color) +
+        "' max='" + escapeHtml(maximum) + "' value='" + escapeHtml(value) + "'></progress>")
+}
+
+fn column(content: Html) -> Html {
+    return Html("<th scope='col'>" + content.markup + "</th>")
+}
+
+fn cell(title: string, content: Html) -> Html {
+    return Html("<td data-label='" + escapeHtml(title) + "'>" + content.markup + "</td>")
+}
+
+// The series key is repeated with the value when columns stack on phones.
+fn measure(title: string, value: string, color: string) -> Html {
+    series = key(title, color)
+    return Html("<td>" + series.markup + escapeHtml(value) + "</td>")
+}
+
+fn row(title: string, cells: Html, flagged: bool) -> Html {
+    marker = ""
+    if flagged { marker = " class='flag'" }
+    return Html("<tr" + marker + "><th scope='row'>" + escapeHtml(title) + "</th>" + cells.markup + "</tr>")
+}
+
+// A nonempty filter label adds a native toggle for showing only flagged rows.
+fn table(title: string, subtitle: string, columns: Html, rows: Html, filter: string) -> Html {
+    control = ""
+    if filter != "" {
+        control = "<label><input type='checkbox'>" + escapeHtml(filter) + "</label>"
+    }
+    return Html("<section><div class='caption'><h2>" + escapeHtml(title) + "</h2>" + control +
+        "</div><p>" + escapeHtml(subtitle) + "</p><div class='scroller' tabindex='0' role='region' aria-label='" +
+        escapeHtml(title) + "'><table><thead><tr>" + columns.markup + "</tr></thead><tbody>" + rows.markup +
+        "</tbody></table><p class='empty'>No matching rows.</p></div></section>")
+}
+
+fn styles() -> string {
+    return "*{box-sizing:border-box}html{background:#f6f7f5;color:#182722;font:16px/1.5 -apple-system,BlinkMacSystemFont,'Helvetica Neue',Arial,sans-serif}" +
+        "body{margin:auto;max-width:1180px;padding:0 clamp(16px,5vw,56px) 48px}header,.caption,header b,label,.key{display:flex;align-items:center}" +
+        "header{min-height:74px;border-bottom:1px solid #d5ddd9;gap:18px;color:#51605b;font-size:14px}" +
+        "header b{font-size:21px;color:#142c24;letter-spacing:-.7px;gap:11px}header span{padding-left:18px;border-left:1px solid #c6d0cc}" +
+        ".mark{width:7px;height:20px;transform:skew(-22deg);background:#008660;box-shadow:10px 0 #008660;margin:0 12px 0 4px}" +
+        "header small{margin-left:auto;font:12px ui-monospace,Menlo,monospace}h1,h2,p,dd,dl{margin:0}" +
+        "h1{font-size:clamp(34px,5vw,52px);line-height:1.12;letter-spacing:-.035em;margin:40px 0 10px}p,dt{color:#54615e;font-size:14px}" +
+        "h1+p{font-size:16px;text-wrap:balance}h2{font-size:21px;letter-spacing:-.03em}dl,section,details{border:1px solid #d8dedb;border-radius:14px;background:white}" +
+        "dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));margin:28px 0 20px;row-gap:20px;padding:22px 0}" +
+        ".metric{padding:0 26px}.metric+.metric{border-left:1px solid #dfe5e2}dd{color:var(--ink);font-weight:600;font-size:32px;line-height:1.1;letter-spacing:-.04em;margin-top:8px}" +
+        ".green{--ink:#00674f;--bar:#00a67c;--wash:#def6ec}.orange{--ink:#964109;--bar:#e37936;--wash:#ffefdc}" +
+        ".red{--ink:#ad303b;--bar:#df576b;--wash:#ffebed}.blue{--ink:#3856a2;--bar:#587ac9;--wash:#e6eeff}.neutral{--ink:#394942;--bar:#73877e;--wash:#eef1f0}" +
+        ".caption{justify-content:space-between;gap:8px;flex-wrap:wrap;padding:22px 24px 4px}.caption+p,.empty{padding:0 24px 20px}" +
+        "label{font-size:13px;font-weight:500;gap:8px;cursor:pointer}input{width:16px;height:16px;accent-color:#007556;margin:0}" +
+        ".scroller{overflow:auto;border-radius:0 0 14px 14px}table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}" +
+        "td,th{padding:15px 14px;text-align:right;border-top:1px solid #e6ebe8;white-space:nowrap}th{font-weight:550}" +
+        "thead{color:#485952;background:#f8faf9;font-size:13px}thead th{padding-block:11px}th:first-child{text-align:left;padding-left:24px}" +
+        "tr>:last-child{padding-right:24px}tbody tr:hover{background:#fafcfb}.key{gap:7px;justify-content:flex-end}" +
+        "td>.key{display:none}.key:before{content:'';background:var(--bar);width:9px;height:9px;border-radius:3px}.badge{display:inline-block;color:var(--ink);background:var(--wash);font-size:12px;font-weight:600;padding:3px 9px;border-radius:6px}" +
+        "td:has(progress){width:27%}progress{appearance:none;display:block;width:100%;min-width:122px;height:5px;border:0;border-radius:3px;overflow:hidden;background:#eff2f1}" +
+        "progress+progress{margin-top:4px}progress::-webkit-progress-bar{background:#eff2f1}progress::-webkit-progress-value{background:var(--bar);border-radius:3px}progress::-moz-progress-bar{background:var(--bar)}" +
+        ".empty{display:none;padding-top:20px}section:has(:checked) tbody tr:not(.flag){display:none}section:has(:checked):not(:has(.flag)) .empty,section:not(:has(tbody tr)) .empty{display:block}" +
+        "section+section{margin-top:20px}details{margin-top:20px;padding:16px 24px}summary{cursor:pointer;font-size:15px;font-weight:600}details p{margin:12px 0 4px;overflow-wrap:anywhere}" +
+        ":focus-visible{outline:2px solid #007556;outline-offset:-2px}@media(max-width:720px){header{gap:12px;min-height:64px}header span{display:none}header small{font-size:11px}" +
+        "h1{margin-top:30px}h1+p{font-size:14px}dl{grid-template-columns:1fr 1fr}.metric{padding:0 18px}.metric:nth-child(odd){border:0}dd{font-size:28px}.caption,.caption+p,details{padding-inline:16px}" +
+        "thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}tbody,table{display:block}tbody tr{padding:14px 16px;display:grid;grid-template-columns:repeat(6,1fr);gap:12px;border-top:1px solid #e6ebe8}" +
+        "tbody tr>:is(th,td){border:0;padding:0;text-align:left;white-space:normal;overflow-wrap:anywhere}tbody th,td:has(progress){grid-column:span 6;width:100%}td{grid-column:span 2}td:has(.badge){grid-column:span 3}" +
+        "tbody th:first-child{padding:0}td>.key{display:flex;justify-content:start;gap:4px;font-size:12px;color:#54615e;margin-bottom:3px}td[data-label]:not(:has(progress)):before{content:attr(data-label);display:block;color:#54615e;font-size:12px;margin-bottom:3px}progress{min-width:0}}"
+}
+
+fn page(title: string, content: Html) -> string {
+    return "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>" +
+        "<title>" + escapeHtml(title) + "</title><style>" + styles() + "</style></head><body>" +
+        content.markup + "</body></html>"
+}
