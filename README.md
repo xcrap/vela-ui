@@ -1,5 +1,17 @@
 # UI kit
 
+## Workspace checkout
+
+This repository is pinned at `packages/vela-ui` in the [Vela workspace](https://github.com/xcrap/vela). Build and test from the workspace root so the compiler and shared fixtures match.
+
+```sh
+git clone --recurse-submodules https://github.com/xcrap/vela.git
+cd vela
+git -C packages/vela-ui switch -c my-change
+```
+
+For an existing workspace, run `git submodule update --init --recursive` before starting work. Commit changes inside this repository first, then update the workspace pin when the integration tests pass.
+
 ```vela
 import ui
 
@@ -24,4 +36,4 @@ All components in [the UI module](src/ui.vel) return `ui.Html` except `ui.page`,
 
 Colors are `green`, `red`, `blue`, `orange` or the default `neutral`. The table filter uses the CSS `:has()` selector. Table content remains readable without it.
 
-Run `python3 packages/vela-ui/tests/ui.py` from the workspace root. The [dashboard](../../apps/vela-dashboard/README.md) exercises the components on actual benchmark reports.
+Run `python3 packages/vela-ui/tests/ui.py` from the workspace root. The [dashboard](https://github.com/xcrap/vela-dashboard/blob/main/README.md) exercises the components on actual benchmark reports.
