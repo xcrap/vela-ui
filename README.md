@@ -37,3 +37,7 @@ All components in [the UI module](src/ui.vel) return `ui.Html` except `ui.page`,
 Colors are `green`, `red`, `blue`, `orange` or the default `neutral`. The table filter uses the CSS `:has()` selector. Table content remains readable without it.
 
 Run `python3 packages/vela-ui/tests/ui.py` from the workspace root. The [dashboard](https://github.com/xcrap/vela-dashboard/blob/main/README.md) exercises the components on actual benchmark reports.
+
+## License
+
+Vela UI is available under the [MIT License](LICENSE).
