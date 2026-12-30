@@ -1,0 +1,40 @@
+// Public: Coordinates may be negative on secondary displays. Prefer the
+// largest visible overlap, preserving the current display on a tie.
+struct Bounds {
+    x: i64
+    y: i64
+    width: i64
+    height: i64
+}
+fn span(a: i64, aw: i64, b: i64, bw: i64) -> u64 {
+    start = a
+    if b > a { start = b }
+    end = a + aw
+    if b + bw < end { end = b + bw }
+    if end <= start { return 0 }
+    return u64(end - start)
+}
+fn overlap(window: Bounds, screen: Bounds) -> u64 {
+    return span(window.x, window.width, screen.x, screen.width) * span(window.y, window.height, screen.y, screen.height)
+}
+fn add(mut displays: vector, bounds: Bounds) {
+    push(mut displays, u64(bounds.x))
+    push(mut displays, u64(bounds.y))
+    push(mut displays, u64(bounds.width))
+    push(mut displays, u64(bounds.height))
+}
+fn route(screens: vector, window: Bounds, current: u64) -> Result<u64> {
+    if screens.len == 0 || screens.len % 4 != 0 || current >= screens.len / 4 { return failure("invalid display list") }
+    best = current
+    area = 0
+    for i in 0..(screens.len / 4) {
+        b = i*4
+        screen = Bounds(i64(screens[b]), i64(screens[b+1]), i64(screens[b+2]), i64(screens[b+3]))
+        matchArea = overlap(window, screen)
+        if matchArea > area || (matchArea == area && i == current) {
+            area = matchArea
+            best = i
+        }
+    }
+    return success(best)
+}

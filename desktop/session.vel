@@ -1,0 +1,132 @@
+import desktop
+import flow
+import scan
+
+// Public: Qualify a component's local keys without changing code inside it.
+// Empty keys use sibling position. Automatic and named paths cannot alias.
+fn attach(mut tree: stringVector, scope: string, fragment: stringVector) -> Result {
+    if fragment.len % desktop.stride != 0 || scope == "" || contains(scope, "\n") { return failure("invalid fragment") }
+    paths = stringVector()
+    counts = vector()
+    seen = dict()
+    out = stringVector()
+    push(mut paths, scope)
+    push(mut counts, 0)
+    for i in 0..(fragment.len / desktop.stride) {
+        a = i * desktop.stride
+        kind = fragment[a]
+        if kind == "end" {
+            if paths.len == 1 { return failure("unexpected group end") }
+            pop(mut counts)
+            pop(mut paths)
+            desktop.end(mut out)
+            continue
+        }
+        index = paths.len - 1
+        part = fragment[a + desktop.id]
+        if contains(part, "/") || contains(part, "\n") || (part.len > 0 && part[0] == '#') {
+            return failure("invalid local key " + part)
+        }
+        if part == "" { part = "#" + text(counts[index]) }
+        path = paths[index] + "/" + part
+        if hasKey(seen, path) { return failure("duplicate sibling key " + path) }
+        seen[path] = 1
+        counts[index] = counts[index] + 1
+        for offset in 0..desktop.stride { push(mut out, fragment[a + offset]) }
+        desktop.set(mut out, desktop.id, path)
+        if desktop.group(kind) {
+            push(mut paths, path)
+            push(mut counts, 0)
+        }
+    }
+    for i in 1..paths.len { desktop.end(mut out) }
+    for value in out { push(mut tree, value) }
+    return success("")
+}
+
+// A generation belongs to exactly one continuous mount of a key and role.
+// Keep one history per window. Run once for each committed frame.
+fn commit(mut history: dict, v: stringVector) {
+    stamp = history["frame"] + 1
+    history["frame"] = stamp
+    for i in 0..(v.len / desktop.stride) {
+        a = i * desktop.stride
+        if v[a] == "end" { continue }
+        key = v[a + desktop.id]
+        name = v[a]
+        role = text(name.len) + ":" + v[a] + key
+        if history["role" + role] != stamp - 1 || stamp == 1 { history["born" + key] = stamp }
+        history["role" + role] = stamp
+        history["seen" + key] = stamp
+    }
+}
+fn generation(history: dict, key: string) -> u64 {
+    if history["seen" + key] != history["frame"] { return 0 }
+    return history["born" + key]
+}
+struct Request {
+    key: string
+    born: u64
+    ticket: u64
+}
+fn request(mut history: dict, key: string) -> Request {
+    gen = generation(history, key)
+    id = flow.issue(mut history, "ticket" + key)
+    return Request(key, gen, id)
+}
+fn complete(mut history: dict, req: Request) -> bool {
+    if req.born == 0 || generation(history, req.key) != req.born { return false }
+    return flow.accept(mut history, "ticket" + req.key, req.ticket)
+}
+
+// Public: Route from a scoped target up to the nearest enclosing binding.
+// A capture consumes an event. A pass lets the next scope handle it.
+enum Route { Pass, Consume, Emit }
+enum Value { Empty, Text, Flag, Index }
+struct Message {
+    tag: u64
+    target: string
+    scope: string
+    route: Route
+    kind: Value
+    content: string
+    index: u64
+    flag: bool
+}
+fn bind(mut bindings: dict, path: string, action: desktop.Action, mode: Route, tag: u64, payload: Value) {
+    base = text(u64(action)) + "/" + path
+    if hasKey(bindings, base) { fail("duplicate route " + path) }
+    bindings[base] = tag
+    bindings["route" + base] = u64(mode)
+    bindings["kind" + base] = u64(payload)
+}
+fn dispatch(bindings: dict, e: desktop.Event) -> Result<Message> {
+    path = e.key
+    while true {
+        base = text(u64(e.action)) + "/" + path
+        if hasKey(bindings, base) && bindings["route" + base] != 0 {
+            kind = Value(bindings["kind" + base])
+            if kind == Value.Flag && e.value != "1" && e.value != "0" { return failure("expected toggle state") }
+            if kind == Value.Index {
+                p = scan.integer(e.value, 0)
+                data = e.value
+                if data == "" || p.value < 0 || p.end != data.len { return failure("expected choice index") }
+            }
+            return success(Message(bindings[base], e.key, path, Route(bindings["route" + base]), kind, e.value, e.number, e.value == "1"))
+        }
+        if path.len == 0 { break }
+        i = path.len
+        while i > 0 && path[i - 1] != '/' { i = i - 1 }
+        if i == 0 { path = "" }
+        else { path = slice(path, 0, i - 1)? }
+    }
+    return success(Message(0, e.key, "", Route.Pass, Value.Empty, "", 0, false))
+}
+fn scoped(mut commands: stringVector, scope: string, child: stringVector) -> Result {
+    if child.len % 3 != 0 || scope == "" { return failure("invalid command scope") }
+    for i in 0..(child.len / 3) {
+        a = i * 3
+        flow.queue(mut commands, flow.Effect(desktop.number(child[a])), scope + "/" + child[a+1], child[a+2])
+    }
+    return success("")
+}

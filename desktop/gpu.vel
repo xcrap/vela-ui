@@ -1,9 +1,17 @@
 import desktop
 import path
 import window
+import surface
 
 fn main() {
     window.open("Surface", 460, 310)?
+    data = heap(36)
+    surface.vertex(mut data, 0, 0, 65535, 0, 65535, 4294967295)
+    surface.vertex(mut data, 1, 32768, 0, 32768, 0, 4294967295)
+    surface.vertex(mut data, 2, 65535, 65535, 65535, 65535, 4294967295)
+    surface.mesh("triangle", data)?
+    pixel = [10, 123, 108, 255]
+    surface.pixels("swatch", 1, 1, pixel)?
     warm = false
     while true {
         v = stringVector()
@@ -11,10 +19,32 @@ fn main() {
         source = "fragment float4 paint(Pixel p [[stage_in]]) { return float4(p.uv.x,0.65,p.uv.y,1); }"
         if warm { source = "fragment float4 paint(Pixel p [[stage_in]]) { return float4(1,0.4+p.uv.x*0.5,p.uv.y*0.5,1); }" }
         path.shader(mut v, "shader", "Metal gradient", source, desktop.grow)
+        desktop.row(mut v, "surfaces", 12)
+        surface.triangles(mut v, "mesh", "Textured triangle", "triangle", "swatch", 64)
+        surface.image(mut v, "sample", "swatch", "Texture", 64, 64)
+        desktop.end(mut v)
+        desktop.row(mut v, "actions", 8)
         desktop.button(mut v, "swap", "Change shader")
+        desktop.button(mut v, "test", "Check reload")
+        desktop.end(mut v)
         desktop.end(mut v)
         e = window.next(v)?
         if e.action == desktop.Action.Close { break }
-        if e.key == "swap" { warm = !warm }
+        if e.key == "test" {
+            invalid = surface.reload("shader", "invalid shader")
+            diagnostic = surface.status("shader")?
+            if invalid.ok || diagnostic == "ready" { fail("missing shader diagnostic") }
+            surface.reload("shader", source)?
+            status = surface.status("shader")?
+            if status != "ready" { fail("reload failed") }
+            surface.release("swatch")?
+            surface.pixels("swatch", 1, 1, pixel)?
+        }
+        if e.key == "swap" {
+            warm = !warm
+            if warm { pixel[0] = 235 }
+            else { pixel[0] = 10 }
+            surface.pixels("swatch", 1, 1, pixel)?
+        }
     }
 }

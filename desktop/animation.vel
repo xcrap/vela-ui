@@ -1,0 +1,72 @@
+import desktop
+import motion
+
+enum Policy { Full, Reduced, Instant }
+enum Phase { Idle, Paint, Layout, Rebuild }
+enum Property { X, Y, Width, Height, Opacity, Scale, Rotation, Radius, Red, Green, Blue, Custom }
+struct Scene {
+    elapsed: u64
+    response: u64
+    policy: Policy
+}
+fn phase(current: Phase, requested: Phase) -> Phase {
+    if u64(requested) > u64(current) { return requested }
+    return current
+}
+// Public: Each property retains velocity across interruptions. Reset the
+// "phase" slot at frame start, then consult pending to stop the frame clock.
+fn begin(mut slots: dict, mut words: vector) {
+    if !hasKey(slots, "phase") {
+        slots["phase"] = words.len
+        push(mut words, 0)
+        push(mut words, 0)
+    }
+    words[slots["phase"]] = 0
+}
+fn pending(slots: dict, words: vector) -> Phase { return Phase(words[slots["phase"]]) }
+fn sample(mut slots: dict, mut words: vector, scene: Scene, key: string, property: Property, initial: f64, target: f64) -> f64 {
+    if !hasKey(slots, "phase") { begin(mut slots, mut words) }
+    name = text(u64(property)) + "/" + key
+    snap = scene.policy == Policy.Instant || (scene.policy == Policy.Reduced && property != Property.Opacity)
+    s = motion.track(mut slots, mut words, name, initial, target, scene.elapsed, scene.response, snap)
+    if s.position != target || s.velocity != 0.0 {
+        need = Phase.Paint
+        if u64(property) <= u64(Property.Height) { need = Phase.Layout }
+        next = phase(pending(slots, words), need)
+        words[slots["phase"]] = u64(next)
+    }
+    return s.position
+}
+fn dimension(value: f64) -> u64 {
+    if value < 1.0 { return 1 }
+    if value > 100000.0 { return 100000 }
+    return u64(value + 0.5)
+}
+fn resize(mut v: stringVector, mut slots: dict, mut words: vector, scene: Scene, key: string, width: u64, height: u64) {
+    w = sample(mut slots, mut words, scene, key, Property.Width, f64(width), f64(width))
+    h = sample(mut slots, mut words, scene, key, Property.Height, f64(height), f64(height))
+    desktop.size(mut v, dimension(w), dimension(h))
+}
+fn shared(mut v: stringVector, tag: string, duration: u64) {
+    desktop.animate(mut v, duration)
+    desktop.style(mut v, "shared", tag)
+}
+fn affine(mut v: stringVector, a: f64, b: f64, c: f64, d: f64, x: f64, y: f64) {
+    desktop.style(mut v, "matrix", text(a) + "," + text(b) + "," + text(c) + "," + text(d) + "," + text(x) + "," + text(y))
+}
+fn pivot(mut v: stringVector, x: f64, y: f64) {
+    desktop.style(mut v, "pivotX", text(x))
+    desktop.style(mut v, "pivotY", text(y))
+}
+fn corners(mut v: stringVector, tl: u64, tr: u64, br: u64, bl: u64) {
+    desktop.style(mut v, "corners", text(tl) + " " + text(tr) + " " + text(br) + " " + text(bl))
+}
+fn glow(mut v: stringVector, color: string, radius: u64) {
+    desktop.style(mut v, "glow", color)
+    desktop.style(mut v, "blur", text(radius))
+}
+enum State { Hover, Press, Disabled, Selected }
+fn paint(mut v: stringVector, state: State, ink: string, fill: string, border: string, alpha: f64) {
+    desktop.style(mut v, "paint" + text(u64(state)), ink + " " + fill + " " + border + " " + text(alpha))
+}
+fn hoverWithin(mut v: stringVector, fill: string) { desktop.style(mut v, "within", fill) }

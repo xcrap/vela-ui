@@ -1,6 +1,10 @@
 // Paths share a 24-point view box and an optical stroke weight. Text labels
 // live outside the icon, so the button can shrink without distorting it.
 const paths = {
+  'info.circle':'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5m0-9v.5',
+  'checkmark.circle':'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0m-13 0 3 3 5-6',
+  'exclamationmark.triangle':'M12 3 22 21H2ZM12 10v4m0 3v.2',
+  'xmark.circle':'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M9 9l6 6M9 15l6-6',
   plus:'M5 12h14 M12 5v14', xmark:'M6 6l12 12M18 6 6 18',
   'chevron.left':'m14.5 6-6 6 6 6', 'chevron.right':'m9.5 6 6 6-6 6',
   'chevron.down':'m6 9 6 6 6-6',
@@ -69,6 +73,7 @@ function open(el,n,items,selected,send) {
     const row=document.createElement('button')
     row.type='button'
     row.setAttribute('role','option')
+    row.disabled=n.style.disabledItems?.[i]==='1'
     row.setAttribute('aria-selected',String(selected===i))
     row.textContent=value
     if(i===selected)row.append(icon('check',16))
@@ -82,12 +87,18 @@ function open(el,n,items,selected,send) {
   const y=rect.bottom+6+height<=innerHeight?rect.bottom+6:rect.top-height-6
   popup.style.top=Math.max(6,y)+'px'
   let pos=Math.max(0,selected),prefix='',stamp=0
-  const activate=idx=>{
+  const activate=(idx,direction=1)=>{
     pos=(idx+items.length)%items.length
+    let tries=0
+    while(popup.children[pos].disabled){
+      if(++tries===items.length){dismiss();return}
+      pos=(pos+direction+items.length)%items.length
+    }
     popup.children[pos].focus({preventScroll:true})
     popup.children[pos].scrollIntoView({block:'nearest'})
   }
   activate(pos)
+  if(!popup)return
   popup.onkeydown=e=>{
     e.stopPropagation()
     if(e.key==='Tab'){dismiss();return}
@@ -95,13 +106,13 @@ function open(el,n,items,selected,send) {
     e.preventDefault()
     if(e.key==='Escape')dismiss()
     else if(e.key==='ArrowDown')activate(pos+1)
-    else if(e.key==='ArrowUp')activate(pos-1)
+    else if(e.key==='ArrowUp')activate(pos-1,-1)
     else if(e.key==='Home')activate(0)
-    else if(e.key==='End')activate(items.length-1)
+    else if(e.key==='End')activate(items.length-1,-1)
     else if(e.key.length===1){
       prefix=(performance.now()-stamp<600?prefix:'')+e.key.toLowerCase()
       stamp=performance.now()
-      const idx=items.findIndex(v=>v.toLowerCase().startsWith(prefix))
+      const idx=items.findIndex((v,i)=>!popup.children[i].disabled&&v.toLowerCase().startsWith(prefix))
       if(idx>=0)activate(idx)
     }
   }
@@ -126,6 +137,8 @@ export function choice(el,n,send) {
 // Keep focus on the same DOM button as Vela confirms each selection.
 export function segments(el,n,send) {
   const values=n.title.split('\n'), index=Number(n.value)
+  el.style.setProperty('--count',values.length)
+  el.style.setProperty('--selection',index)
   el.setAttribute('role','radiogroup')
   while(el.childElementCount>values.length)el.lastElementChild.remove()
   values.forEach((value,i)=>{
@@ -134,7 +147,7 @@ export function segments(el,n,send) {
     part.setAttribute('role','radio')
     part.setAttribute('aria-checked',String(i===index))
     part.tabIndex=i===index?0:-1
-    part.textContent=value
+    if(part.textContent!==value)part.textContent=value
     part.disabled=!!n.disabled
     part.onclick=()=>send(1,n.key,i)
     part.onkeydown=e=>{

@@ -93,8 +93,18 @@ fn skeleton(mut v: stringVector, key: string, w: u64, h: u64, p: theme.Palette) 
     desktop.style(mut v, "pulse", "1")
 }
 fn counter(mut v: stringVector, key: string, n: u64, p: theme.Palette) {
-    type(mut v, key, text(n), 26, "digits", p.ink)
-    desktop.style(mut v, "roll", "1")
+    digits = text(n)
+    desktop.row(mut v, key, 0)
+    desktop.semantics(mut v, "AXStaticText", digits)
+    desktop.style(mut v, "counter", "1")
+    for i in 0..digits.len {
+        digit = text(digits[i] - '0')
+        type(mut v, key + "/" + text(digits.len-i), digit, 26, "digits", p.ink)
+        desktop.size(mut v, 17, 34)
+        desktop.style(mut v, "roll", "1")
+        desktop.style(mut v, "decorative", "1")
+    }
+    desktop.end(mut v)
 }
 fn notice(mut v: stringVector, key: string, title: string, detail: string, p: theme.Palette) {
     card(mut v, key, p)
@@ -167,11 +177,15 @@ fn slider(mut v: stringVector, key: string, label: string, value: f64, low: f64,
 // Two independently focusable thumbs. A shared endpoint remains selectable.
 fn range(mut v: stringVector, key: string, label: string, start: f64, stop: f64, low: f64, high: f64, step: f64) {
     if start > stop || start < low || stop > high { fail("invalid range") }
-    desktop.row(mut v, key, 8)
+    desktop.stack(mut v, key)
+    desktop.size(mut v, 0, 30)
+    desktop.style(mut v, "range", "1")
     slider(mut v, key + "/low", label + " minimum", start, low, high, step)
     desktop.style(mut v, "ceiling", text(stop))
+    desktop.style(mut v, "thumb", "low")
     slider(mut v, key + "/high", label + " maximum", stop, low, high, step)
     desktop.style(mut v, "floor", text(start))
+    desktop.style(mut v, "thumb", "high")
     desktop.end(mut v)
 }
 fn meter(mut v: stringVector, key: string, title: string, value: u64, warning: u64, critical: u64) {
@@ -244,4 +258,7 @@ fn span(mut v: stringVector, content: string, face: string, color: string) {
     desktop.set(mut v, desktop.name, label)
     desktop.set(mut v, desktop.data, ranges)
     desktop.style(mut v, "rich", "1")
+}
+fn atom(mut v: stringVector, symbol: string, alt: string, color: string) {
+    span(mut v, alt, "icon/" + symbol, color)
 }

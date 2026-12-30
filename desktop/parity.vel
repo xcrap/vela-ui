@@ -1,0 +1,199 @@
+import desktop
+import session
+import controls
+import flow
+import notice
+import layout
+import rowindex
+import theme
+import vault
+import textedit
+import animation
+import path
+import display
+import stories
+
+fn mounts() -> Result {
+    tree = stringVector()
+    child = stringVector()
+    desktop.column(mut child, "", 0, 0)
+    desktop.label(mut child, "name", "Name")
+    desktop.button(mut child, "", "Save")
+    session.attach(mut tree, "left", child)?
+    session.attach(mut tree, "right", child)?
+    if tree[desktop.stride*2+1] != "left/#0/#1" || tree[desktop.stride*5+1] != "right/#0/name" { fail("automatic key") }
+    desktop.label(mut child, "name", "Duplicate")
+    bad = session.attach(mut tree, "extra", child)
+    if bad.ok || tree.len != desktop.stride*8 { fail("invalid mount changed tree") }
+    registry = dict()
+    session.commit(mut registry, tree)
+    key = "left/#0/name"
+    stale = session.request(mut registry, key)
+    fresh = session.request(mut registry, key)
+    session.commit(mut registry, tree)
+    if session.complete(mut registry, stale) || !session.complete(mut registry, fresh) || session.complete(mut registry, fresh) { fail("ticket lifetime") }
+    stale = session.request(mut registry, key)
+    empty = stringVector()
+    session.commit(mut registry, empty)
+    session.commit(mut registry, tree)
+    if session.complete(mut registry, stale) { fail("revoked mount") }
+    routes = dict()
+    session.bind(mut routes, key, desktop.Action.Change, session.Route.Pass, 1, session.Value.Empty)
+    session.bind(mut routes, "left", desktop.Action.Change, session.Route.Emit, 7, session.Value.Index)
+    msg = session.dispatch(routes, desktop.event(desktop.Action.Change, key, "5"))?
+    if msg.tag != 7 || msg.scope != "left" || msg.index != 5 { fail("scoped dispatch") }
+    invalid = session.dispatch(routes, desktop.event(desktop.Action.Change, key, "5a"))
+    if invalid.ok { fail("malformed choice") }
+    requests = stringVector()
+    flow.queue(mut requests, flow.Effect.Focus, "name", "")
+    session.scoped(mut empty, "left", requests)?
+    if empty[1] != "left/name" { fail("scoped effect") }
+    return success("")
+}
+
+fn geometry() -> Result {
+    v = stringVector()
+    f = vector()
+    desktop.grid(mut v, "grid", 3, 5)
+    desktop.label(mut v, "a", "One")
+    desktop.track(mut v, desktop.Track.Fixed, 60)
+    desktop.label(mut v, "b", "Two")
+    desktop.intrinsic(mut v, 80, 14)
+    desktop.track(mut v, desktop.Track.Content, 0)
+    desktop.label(mut v, "c", "Three")
+    desktop.track(mut v, desktop.Track.Fraction, 2)
+    desktop.end(mut v)
+    layout.compute(v, 300, 100, mut f)?
+    n = layout.stride
+    if f[n+layout.w] != 60 || f[2*n+layout.w] != 80 || f[3*n+layout.w] != 150 { fail("mixed grid") }
+    clear(mut v)
+    desktop.column(mut v, "root", 0, 0)
+    desktop.rtl(mut v)
+    desktop.row(mut v, "bar", 0)
+    desktop.distribute(mut v, desktop.Distribution.Between)
+    desktop.label(mut v, "a", "One")
+    desktop.intrinsic(mut v, 52, 16)
+    desktop.label(mut v, "b", "Two")
+    desktop.ltr(mut v)
+    desktop.intrinsic(mut v, 70, 11)
+    desktop.end(mut v)
+    desktop.end(mut v)
+    layout.compute(v, 300, 100, mut f)?
+    if f[2*n+layout.x] != 248 || f[3*n+layout.x] != 0 || f[3*n+layout.y] != 5 || f[3*n+layout.direction] != 0 { fail("baseline distribution or direction") }
+    for i in 0..4 {
+        clear(mut v)
+        desktop.stack(mut v, "root")
+        controls.drawer(mut v, "drawer", "Details", controls.Edge(i), 120, controls.Dismiss.Manual, theme.light())
+        for j in 0..3 { desktop.end(mut v) }
+        layout.compute(v, 440, 360, mut f)?
+        if i < 2 && f[2*n+layout.x] != 320*i { fail("horizontal drawer") }
+        if i >= 2 && f[2*n+layout.y] != 240*(i-2) { fail("vertical drawer") }
+    }
+    rows = vector()
+    push(mut rows, 40)
+    tree = vector()
+    rowindex.build(rows, mut tree)?
+    prefix = vector()
+    push(mut prefix, 20)
+    top = rowindex.prepend(mut rows, mut tree, prefix, 3)?
+    if top != 23 || rowindex.locate(tree, top) != 1 { fail("prepend lost anchor") }
+    push(mut prefix, 0)
+    failed = rowindex.prepend(mut rows, mut tree, prefix, top)
+    if failed.ok || rows.len != 2 { fail("invalid prefix") }
+    return success("")
+}
+
+fn choices() -> Result {
+    items = stringVector()
+    push(mut items, "All")
+    push(mut items, "North")
+    push(mut items, "Água")
+    disabled = dict()
+    disabled["1"] = 1
+    s = controls.Menu(false, 0, 0)
+    s = controls.navigate(s, items, disabled, "down", "")
+    if s.highlight != 2 { fail("disabled item") }
+    s = controls.navigate(s, items, disabled, "down", "ag")
+    s = controls.navigate(s, items, disabled, "enter", "")
+    if s.selected != 2 || s.open { fail("prefix selection") }
+    sections = dict()
+    controls.setOpen(mut sections, "a", true, true)
+    controls.setOpen(mut sections, "b", true, true)
+    if sections["a"] != 0 || sections["b"] == 0 { fail("exclusive disclosure") }
+    queue = stringVector()
+    notice.enqueue(mut queue, "pending", "Pending", "", 0, 2)
+    notice.enqueue(mut queue, "ready", "Done", "", 200, 2)
+    if notice.tick(mut queue, 500, true) != 0 || notice.tick(mut queue, 199, false) != 0 { fail("paused notice") }
+    if notice.tick(mut queue, 1, false) != 1 || !notice.dismiss(mut queue, "pending") { fail("sticky notice") }
+    tip = notice.Tip("", false, 0, 0)
+    tip = notice.tickTip(tip, "a", 399, 400, 100)
+    if tip.shown { fail("early tooltip") }
+    tip = notice.tickTip(tip, "a", 1, 400, 100)
+    tip = notice.tickTip(tip, "b", 1, 400, 100)
+    if !tip.shown { fail("tooltip cooldown") }
+    accounts = stringVector()
+    vault.put(mut accounts, "demo", "one")
+    vault.put(mut accounts, "demo", "two")
+    saved = vault.get(accounts, "demo")?
+    if saved != "two" || !vault.forget(mut accounts, "demo") { fail("test account") }
+    return success("")
+}
+
+fn scheduling() -> Result {
+    names = dict()
+    words = vector()
+    animation.begin(mut names, mut words)
+    scene = animation.Scene(16, 350, animation.Policy.Full)
+    w = animation.sample(mut names, mut words, scene, "card", animation.Property.Width, 10.0, 60.0)
+    if w <= 10.0 || w >= 60.0 || animation.pending(names, words) != animation.Phase.Layout { fail("layout spring") }
+    scene.policy = animation.Policy.Reduced
+    animation.begin(mut names, mut words)
+    w = animation.sample(mut names, mut words, scene, "card", animation.Property.Width, 10.0, 60.0)
+    if w != 60.0 || animation.pending(names, words) != animation.Phase.Idle { fail("reduced motion") }
+    outs = stringVector()
+    ins = stringVector()
+    push(mut outs, "a")
+    push(mut outs, "b")
+    push(mut outs, "mix")
+    push(mut ins, "")
+    push(mut ins, "")
+    push(mut ins, "a b")
+    path.plan(outs, ins, mut words)?
+    if words[0] != 2 || words[1] != 2 { fail("multi-input lifetimes") }
+    ins[2] = "b mix"
+    bad = path.plan(outs, ins, mut words)
+    if bad.ok { fail("cyclic graph") }
+    screens = vector()
+    display.add(mut screens, display.Bounds(0,0,800,600))
+    display.add(mut screens, display.Bounds(-800,0,800,600))
+    best = display.route(screens, display.Bounds(-100,0,130,40), 0)?
+    if best != 1 { fail("secondary display") }
+    old = stringVector()
+    push(mut old, "A story")
+    for i in 0..4 { push(mut old, "0") }
+    rows = stringVector()
+    stories.restoreRows("", stories.pack(old), mut rows)?
+    if rows.len != 6 || rows[5] != "" { fail("story migration") }
+    return success("")
+}
+
+fn main() {
+    scheduling()?
+    past = stringVector()
+    future = stringVector()
+    state = textedit.start("a🌊")
+    bad = textedit.select(state, 2, 1)
+    if bad.ok { fail("split UTF-8 selection") }
+    state = textedit.select(state, 5, 1)?
+    state = textedit.compose(state, "あ")
+    state = textedit.commit(state, "日", mut past, mut future, 10)?
+    if state.content != "a日" || state.marked != "" { fail("commit") }
+    state = textedit.restore(state, mut past, mut future, 10)?
+    if state.content != "a🌊" || state.anchor != 5 || state.cursor != 1 { fail("undo selection") }
+    state = textedit.restore(state, mut future, mut past, 10)?
+    if state.content != "a日" { fail("redo selection") }
+    mounts()?
+    geometry()?
+    choices()?
+    print("Vela UI parity checks passed")
+}

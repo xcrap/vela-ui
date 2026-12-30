@@ -1,0 +1,163 @@
+import desktop
+import kit
+import table
+import theme
+
+enum Edge { Left, Right, Top, Bottom }
+enum Tabs { Underline, Pill }
+enum Shape { Square, Circle, Rounded }
+enum Dismiss { Any, Escape, Outside, Manual }
+// Public: Mount last inside a stack. End with kit.finishOverlay.
+fn drawer(mut v: stringVector, key: string, title: string, edge: Edge, extent: u64, policy: Dismiss, p: theme.Palette) {
+    desktop.stack(mut v, key)
+    desktop.style(mut v, "modal", "1")
+    desktop.style(mut v, "dismiss", text(u64(policy)))
+    desktop.radius(mut v, 0)
+    desktop.background(mut v, "0B172750")
+    desktop.size(mut v, 0, desktop.grow)
+    desktop.column(mut v, key + ".panel", 14, 20)
+    desktop.background(mut v, p.paper)
+    desktop.radius(mut v, 0)
+    desktop.style(mut v, "shadow", "1")
+    desktop.animate(mut v, 180)
+    if edge == Edge.Left || edge == Edge.Right {
+        desktop.size(mut v, extent, desktop.grow)
+        if edge == Edge.Right { desktop.align(mut v, desktop.Align.End, desktop.Align.Start) }
+    } else {
+        desktop.size(mut v, 0, extent)
+        if edge == Edge.Bottom { desktop.align(mut v, desktop.Align.Start, desktop.Align.End) }
+    }
+    kit.type(mut v, key + ".title", title, 19, "bold", p.ink)
+}
+
+fn avatar(mut v: stringVector, key: string, initials: string, image: string, size: u64, shape: Shape, p: theme.Palette) {
+    if image == "" { kit.avatar(mut v, key, initials, p.active, p.wash, size) }
+    else { desktop.image(mut v, key, image, initials, size, size) }
+    radius = 0
+    if shape == Shape.Circle { radius = size / 2 }
+    if shape == Shape.Rounded { radius = size / 5 }
+    desktop.radius(mut v, radius)
+    desktop.style(mut v, "clip", "1")
+}
+
+fn lines(mut v: stringVector, key: string, count: u64, width: u64, height: u64, p: theme.Palette) {
+    desktop.column(mut v, key, 7, 0)
+    for i in 0..count {
+        w = width
+        if i + 1 == count { w = width * 2 / 3 }
+        kit.skeleton(mut v, key + "/" + text(i), w, height, p)
+    }
+    desktop.end(mut v)
+}
+
+fn toggle(mut v: stringVector, key: string, title: string, on: bool, compact: bool, duration: u64) {
+    desktop.toggle(mut v, key, title, on)
+    desktop.style(mut v, "compact", desktop.bit(compact))
+    desktop.style(mut v, "duration", text(duration))
+    if compact { desktop.size(mut v, 38, 22) }
+}
+fn tabs(mut v: stringVector, key: string, choices: stringVector, selected: u64, variant: Tabs, p: theme.Palette) {
+    if selected >= choices.len { fail("invalid tab") }
+    desktop.row(mut v, key, 4)
+    desktop.semantics(mut v, "AXTabGroup", "Tabs")
+    for i in 0..choices.len {
+        id = key + "/" + text(i)
+        active = i == selected
+        if variant == Tabs.Underline { desktop.column(mut v, id + ".container", 2, 0) }
+        style = kit.Style.Subtle
+        if active && variant == Tabs.Pill { style = kit.Style.Selected }
+        kit.action(mut v, id, choices[i], "", style, p)
+        desktop.style(mut v, "selected", desktop.bit(active))
+        if active { desktop.foreground(mut v, p.active) }
+        if variant == Tabs.Pill { desktop.radius(mut v, 17) }
+        else {
+            color = p.rule
+            if active { color = p.active }
+            kit.rule(mut v, id + ".line", color, false)
+            desktop.end(mut v)
+        }
+    }
+    desktop.end(mut v)
+}
+
+fn setOpen(mut sections: dict, key: string, expanded: bool, exclusive: bool) {
+    if expanded && exclusive {
+        for i in 0..sections.len {
+            other = keyAt(sections, i)
+            sections[other] = 0
+        }
+    }
+    sections[key] = 0
+    if expanded { sections[key] = 1 }
+}
+fn accordion(mut v: stringVector, key: string, title: string, sections: dict, p: theme.Palette) -> bool {
+    expanded = sections[key] != 0
+    kit.disclosure(mut v, key, title, expanded, p)
+    desktop.style(mut v, "expanded", desktop.bit(expanded))
+    return expanded
+}
+
+// Public: Index choices are zero based. A highlight of choices.len means
+// there is no selectable entry. Disabled entries are keyed by index.
+struct Menu {
+    open: bool
+    highlight: u64
+    selected: u64
+}
+fn navigate(s: Menu, entries: stringVector, disabled: dict, command: string, prefix: string) -> Menu {
+    next = s
+    if command == "close" || command == "escape" { next.open = false
+        return next }
+    n = entries.len
+    if command == "enter" && s.open && s.highlight < n && disabled[text(s.highlight)] == 0 {
+        next.selected = s.highlight
+        next.open = false
+        return next
+    }
+    next.open = true
+    next.highlight = n
+    start = s.highlight
+    backwards = command == "up" || command == "end"
+    if command == "home" || command == "end" || start >= n { start = n }
+    if command == "open" && s.selected < n { start = (s.selected + n - 1) % n }
+    for i in 0..n {
+        slot = i
+        if backwards { slot = n - 1 - i }
+        if start < n { slot = (start + i + 1) % n
+            if backwards { slot = (start + n - 1 - i) % n }
+        }
+        if disabled[text(slot)] != 0 { continue }
+        label = table.fold(entries[slot])
+        needle = table.fold(prefix)
+        if needle != "" {
+            if label.len < needle.len { continue }
+            part = slice(label, 0, needle.len)
+            if !part.ok || part.value != needle { continue }
+        }
+        next.highlight = slot
+        return next
+    }
+    return next
+}
+fn select(mut v: stringVector, key: string, placeholder: string, entries: stringVector, disabled: dict, s: Menu, p: theme.Palette) {
+    title = placeholder
+    if s.selected < entries.len { title = entries[s.selected] }
+    desktop.column(mut v, key, 5, 0)
+    kit.action(mut v, key + ".trigger", title, "chevron.down", kit.Style.Outline, p)
+    desktop.style(mut v, "expanded", desktop.bit(s.open))
+    if s.open {
+        kit.card(mut v, key + ".choices", p)
+        for i in 0..entries.len {
+            kit.nav(mut v, key + "/" + text(i), entries[i], "", s.highlight == i, p)
+            desktop.disabled(mut v, disabled[text(i)] != 0)
+        }
+        desktop.end(mut v)
+    }
+    desktop.end(mut v)
+}
+fn menu(mut v: stringVector, key: string, title: string, entries: stringVector, disabled: dict, p: theme.Palette) {
+    kit.menu(mut v, key, title, joinText(entries, "\n"), p)
+    mask = ""
+    for i in 0..entries.len { mask = mask + desktop.bit(disabled[text(i)] != 0) }
+    desktop.style(mut v, "disabledItems", mask)
+}

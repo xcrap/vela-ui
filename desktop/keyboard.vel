@@ -1,0 +1,31 @@
+import desktop
+
+// Public: Space-separated exact key names. A passing listener gets its own
+// message and continues to the next ancestor. Missing chords use host defaults.
+fn listen(mut v: stringVector, chords: string, pass: bool, repeat: bool) {
+    desktop.style(mut v, "keys", chords)
+    desktop.style(mut v, "bubble", desktop.bit(pass))
+    desktop.style(mut v, "repeat", desktop.bit(repeat))
+}
+fn pointer(mut v: stringVector, cursor: string, buttons: u64, subtree: bool) {
+    desktop.pointer(mut v, cursor)
+    desktop.style(mut v, "buttons", text(buttons))
+    desktop.style(mut v, "subtree", desktop.bit(subtree))
+}
+fn scroll(mut v: stringVector, bounce: bool, fade: u64) {
+    desktop.style(mut v, "bounce", desktop.bit(bounce))
+    desktop.style(mut v, "fade", text(fade))
+}
+fn semantics(mut v: stringVector, role: string, name: string, locale: string, order: u64) {
+    desktop.semantics(mut v, role, name)
+    desktop.style(mut v, "locale", locale)
+    desktop.style(mut v, "order", text(order))
+}
+fn heading(mut v: stringVector, title: string, level: u64) {
+    if level == 0 || level > 6 { fail("expected heading level from 1 to 6") }
+    desktop.semantics(mut v, "AXHeading", title)
+    desktop.style(mut v, "level", text(level))
+}
+fn decorative(mut v: stringVector) { desktop.style(mut v, "decorative", "1") }
+fn composition(mut v: stringVector) { desktop.style(mut v, "composition", "1") }
+fn keyHint(mut v: stringVector, hint: string) { desktop.style(mut v, "keyHint", hint) }

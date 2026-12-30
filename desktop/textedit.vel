@@ -1,0 +1,55 @@
+import desktop
+import document
+
+// Public: Offsets are UTF-8 bytes. Preedit never mutates committed text.
+// Use separate undo and redo stacks for each document, including its cursor.
+struct State {
+    content: string
+    anchor: u64
+    cursor: u64
+    marked: string
+    revision: u64
+}
+fn start(content: string) -> State { return State(content, content.len, content.len, "", 0) }
+fn select(s: State, anchor: u64, cursor: u64) -> Result<State> {
+    if !document.boundary(s.content, anchor) || !document.boundary(s.content, cursor) { return failure("invalid selection") }
+    return success(State(s.content, anchor, cursor, "", s.revision))
+}
+fn compose(s: State, marked: string) -> State {
+    return State(s.content, s.anchor, s.cursor, marked, s.revision)
+}
+fn remember(mut stack: stringVector, s: State, capacity: u64) {
+    if capacity == 0 { return }
+    while stack.len / 3 >= capacity {
+        for i in 3..stack.len { stack[i-3] = stack[i] }
+        for i in 0..3 { pop(mut stack) }
+    }
+    push(mut stack, s.content)
+    push(mut stack, text(s.anchor))
+    push(mut stack, text(s.cursor))
+}
+fn commit(s: State, insertion: string, mut past: stringVector, mut future: stringVector, capacity: u64) -> Result<State> {
+    a = s.anchor
+    b = s.cursor
+    if a > b {
+        b = s.anchor
+        a = s.cursor
+    }
+    changed = document.splice(document.Document(s.content, s.revision), document.Change(s.revision, a, b, insertion))?
+    if changed.value != s.content {
+        remember(mut past, s, capacity)
+        clear(mut future)
+    }
+    at = a + insertion.len
+    return success(State(changed.value, at, at, "", changed.revision))
+}
+// Pass past then future for undo. Reverse the two stacks for redo.
+fn restore(s: State, mut source: stringVector, mut destination: stringVector, capacity: u64) -> Result<State> {
+    if source.len == 0 || source.len % 3 != 0 { return failure("no edit to restore") }
+    i = source.len - 3
+    saved = State(source[i], 0, 0, "", s.revision + 1)
+    result = select(saved, desktop.number(source[i+1]), desktop.number(source[i+2]))?
+    remember(mut destination, s, capacity)
+    for j in 0..3 { pop(mut source) }
+    return success(result)
+}

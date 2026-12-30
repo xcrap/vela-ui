@@ -1,5 +1,6 @@
 """Optional native Qt host. The Vela event loop can run locally or in WSL."""
 import json
+import os
 import subprocess
 import sys
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
@@ -11,40 +12,116 @@ def color(raw, fallback='transparent'):
     return dict(accent='#126856', secondary='#657584', surface='#FFFFFF').get(raw, fallback)
 
 
-class Canvas(W.QWidget):
-    def paintEvent(self, event):
-        painter = G.QPainter(self)
-        painter.setRenderHint(G.QPainter.Antialiasing)
-        painter.scale(self.width()/1000, self.height()/1000)
-        for line in self.picture.splitlines():
-            if len(line.split()) < 6:
-                continue
-            op, ink, *values = line.split()
+def draw(painter, size, picture):
+    painter.setRenderHint(G.QPainter.Antialiasing)
+    painter.scale(size.width()/1000, size.height()/1000)
+    pen = G.QPen()
+    pen.setCosmetic(True)
+    pen.setWidthF(1.5)
+    pen.setCapStyle(C.Qt.RoundCap)
+    pen.setJoinStyle(C.Qt.RoundJoin)
+    saved = []
+    for line in picture.splitlines():
+        fields = line.split()
+        if not fields:
+            continue
+        op = fields[0]
+        if op == 'save' and len(saved) < 64:
+            painter.save()
+            saved.append(G.QPen(pen))
+        elif op == 'restore' and saved:
+            painter.restore()
+            pen = saved.pop()
+        elif op in ('width', 'alpha', 'clip', 'stroke'):
             try:
-                a = list(map(float, values))
+                args = list(map(float,fields[1:]))
+                if op == 'width':
+                    pen.setWidthF(max(.1,min(256,args[0])))
+                elif op == 'alpha':
+                    painter.setOpacity(max(0,min(1,args[0])))
+                elif op == 'clip' and len(args)==4:
+                    painter.setClipRect(C.QRectF(*args), C.Qt.IntersectClip)
+                elif op == 'stroke':
+                    pen.setCapStyle([C.Qt.FlatCap,C.Qt.RoundCap,C.Qt.SquareCap][int(args[0])])
+                    pen.setJoinStyle([C.Qt.MiterJoin,C.Qt.RoundJoin,C.Qt.BevelJoin][int(args[1])])
+            except (ValueError, IndexError, OverflowError):
+                continue
+        elif len(fields) >= 6:
+            try:
+                a = list(map(float, fields[2:]))
             except ValueError:
                 continue
-            brush = G.QColor(color(ink))
+            brush = G.QColor(color(fields[1]))
             path = G.QPainterPath()
             if op == 'E':
                 path.addEllipse(*a[:4])
             elif op == 'R':
                 path.addRect(*a[:4])
+            elif op == 'ring':
+                for r in a[2:4]:
+                    path.addEllipse(a[0]-r,a[1]-r,2*r,2*r)
+            elif op == 'A' and len(a) == 5:
+                x,y,r,start,end = a
+                rect = C.QRectF(x-r,y-r,2*r,2*r)
+                path.arcMoveTo(rect,-start)
+                path.arcTo(rect,-start,start-end)
             else:
                 path.moveTo(*a[:2])
                 if op == 'C' and len(a) == 8:
                     path.cubicTo(*a[2:])
-                else:
+                elif op == 'Q' and len(a) == 6:
+                    path.quadTo(*a[2:])
+                elif op in ('P','L'):
                     for i in range(2, len(a)-1, 2):
                         path.lineTo(a[i], a[i+1])
-            if op in ('C', 'L'):
-                pen = G.QPen(brush)
-                pen.setCosmetic(True)
-                pen.setWidthF(1.5)
+                else:
+                    continue
+            if op in ('C', 'L', 'Q', 'A'):
+                pen.setColor(brush)
                 painter.strokePath(path, pen)
             else:
                 painter.fillPath(path, brush)
-        painter.end()
+    for _ in saved:
+        painter.restore()
+
+
+class Canvas(W.QWidget):
+    picture = ''
+    def paintEvent(self, event):
+        with G.QPainter(self) as painter:
+            draw(painter, self.size(), self.picture)
+
+
+# Keep the ordinary widget backend for headless hosts and older Qt versions.
+# Only the final composition uses QRhi. The shared path rasterizer stays on CPU.
+if os.environ.get('VELA_QT_GPU'):
+    class TextureCanvas(W.QRhiWidget):
+        picture = ''
+        def __init__(self,parent):
+            super().__init__(parent)
+            self.setApi(self.Api[os.environ['VELA_QT_GPU']])
+            self.previous = None
+            self.renderFailed.connect(lambda: print('Qt GPU unavailable', file=sys.stderr))
+
+        def initialize(self, command):
+            self.previous = None
+
+        def render(self, command):
+            target = self.colorTexture()
+            size = target.pixelSize()
+            key = self.picture,size
+            if self.previous == key:
+                return
+            image = G.QImage(size,G.QImage.Format_RGBA8888_Premultiplied)
+            image.fill(C.Qt.transparent)
+            with G.QPainter(image) as painter:
+                draw(painter,size,self.picture)
+            batch = self.rhi().nextResourceUpdateBatch()
+            batch.uploadTexture(target, image)
+            command.resourceUpdate(batch)
+            self.previous = key
+
+    Canvas = TextureCanvas
 
 
 class Surface(W.QWidget):
@@ -150,6 +227,8 @@ class Surface(W.QWidget):
             widget.clear()
             widget.addItems((value if kind == 'menu' else title).split('\n'))
             widget.setCurrentIndex(-1 if kind == 'menu' else int(value))
+            for ix,bit in enumerate(s.get('disabledItems','')):
+                widget.model().item(ix).setEnabled(bit!='1')
             widget.setPlaceholderText(title)
         elif isinstance(widget, W.QScrollArea):
             widget.widget().resize(n['w'], max(n['h'], n['extent']))

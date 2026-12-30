@@ -23,6 +23,7 @@ static void cancel(NSString *key) {
         dispatch_source_cancel(host.sources[key]);
         [host.sources removeObjectForKey:key];
     }
+    [host.deadlines removeObjectForKey:key];
     if ([host.frameKey isEqual:key]) {
         [host.displayLink invalidate];
         host.displayLink = nil;
@@ -39,12 +40,39 @@ static vx_result effect(NSString *op, NSString *key, NSString *value) {
     NSWindow *window = host.window;
     NSView *view = host.views[key];
     VUIHost *owner = host;
+    if ([op hasPrefix:@"shader."] || [op isEqual:@"resource.release"] || [op isEqual:@"symbols"])
+        return VUIResource(op,key,value);
+    if ([op isEqual:@"displays"]) {
+        NSMutableArray *screens = [NSMutableArray new];
+        for (NSScreen *screen in NSScreen.screens) {
+            NSRect r = screen.visibleFrame;
+            [screens addObject:@{@"name":screen.localizedName,@"scale":@(screen.backingScaleFactor),
+                @"current":@(window.screen == screen),@"bounds":@[@(r.origin.x),@(r.origin.y),@(r.size.width),@(r.size.height)]}];
+        }
+        return json(screens);
+    }
+    if ([op isEqual:@"focusVisible"]) return VUIString(host.keyboardFocus ? @"1" : @"0");
+    if ([op isEqual:@"input.state"]) {
+        if (!view) return vx_error("unknown input target");
+        NSView *hit = [window.contentView hitTest:[window mouseLocationOutsideOfEventStream]];
+        return json(@{@"hover":@(hit == view),@"inside":@([hit isDescendantOf:view]),
+                      @"pressed":@(host.capture == view),@"focused":@([host.focused isEqual:key]),
+                      @"buttons":@(NSEvent.pressedMouseButtons),@"modifiers":@(host.modifiers)});
+    }
+    if ([op isEqual:@"timeline"]) return json(host.timeline ?: @[]);
+    if ([op isEqual:@"axFocus"]) {
+        if (!view || ![host allowed:view]) return vx_error("unknown accessibility target");
+        [view setAccessibilityFocused:YES];
+        if (!host.snapshot) NSAccessibilityPostNotification(view, NSAccessibilityFocusedUIElementChangedNotification);
+        return vx_ok("",0);
+    }
+    if ([op isEqual:@"menu.tree"] || [op isEqual:@"quit.policy"]) return VUIExtras(op,key,value);
     if ([op isEqual:@"current"]) return VUIString(host.name);
     if ([op isEqual:@"select"]) {
         if (!windows[key]) return vx_error("unknown window");
         host = windows[key];
     } else if ([op isEqual:@"capabilities"]) {
-        return VUIString(@"appkit windows panels clipboard menu editor files popover accessibility capture displaylink hotkey terminal");
+        return VUIString(@"appkit windows panels clipboard menu editor files popover accessibility capture displaylink hotkey terminal text.metrics images triangles shader.reload");
     } else if ([op isEqual:@"inspect"]) return json(host.inspect);
     else if ([op isEqual:@"diagnostics"]) {
         return json(@{@"frames":@(host.frames), @"mounted":@(host.mounts), @"updated":@(host.updates),
@@ -73,9 +101,8 @@ static vx_result effect(NSString *op, NSString *key, NSString *value) {
         NSScrollView *scroll = (NSScrollView *)view;
         [scroll.documentView scrollPoint:NSMakePoint(0,MAX(0,value.doubleValue))];
         [scroll reflectScrolledClipView:scroll.contentView];
-    } else if ([op isEqual:@"measure"]) {
-        NSFont *font = [NSFont systemFontOfSize:MAX(1, MIN(256,key.integerValue))];
-        return VUIString(@((NSUInteger)ceil([value sizeWithAttributes:@{NSFontAttributeName:font}].width)).stringValue);
+    } else if ([op hasPrefix:@"text."] || [op isEqual:@"measure"]) {
+        return VUITextOperation(op,key,value);
     } else if ([@[@"selection",@"selectText",@"undo",@"redo"] containsObject:op]) {
         NSTextView *text = nil;
         if ([host.kinds[key] isEqual:@"editor"]) text = [(NSScrollView *)view documentView];
@@ -194,7 +221,7 @@ static vx_result effect(NSString *op, NSString *key, NSString *value) {
     } else if ([op isEqual:@"reveal"]) [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[[NSURL fileURLWithPath:value]]];
     else if ([op isEqual:@"badge"]) NSApp.dockTile.badgeLabel = value;
     else if ([op isEqual:@"haptic"]) [NSHapticFeedbackManager.defaultPerformer performFeedbackPattern:NSHapticFeedbackPatternAlignment performanceTime:NSHapticFeedbackPerformanceTimeNow];
-    else return VUIPlatform(op,key,value);
+    else return VUIExtras(op,key,value);
     return vx_ok("",0);
 }
 

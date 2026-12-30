@@ -41,7 +41,8 @@
         NSView *v = queue.lastObject;
         [queue removeLastObject];
         if (v.isHiddenOrHasHiddenAncestor) continue;
-        if ([v isKindOfClass:NSControl.class] && [(NSControl *)v isEnabled] &&
+        if ([v isKindOfClass:VUIGroup.class] && v.acceptsFirstResponder) [choices addObject:v];
+        else if ([v isKindOfClass:NSControl.class] && [(NSControl *)v isEnabled] &&
             ([v isKindOfClass:NSButton.class] || v.acceptsFirstResponder)) [choices addObject:v];
         else if ([self.kinds[v.identifier ?: @""] isEqual:@"editor"]) [choices addObject:[(NSScrollView *)v documentView]];
         else for (NSView *child in v.subviews.reverseObjectEnumerator) [queue addObject:child];
@@ -54,7 +55,7 @@
 }
 - (BOOL)shortcut:(NSString *)shortcut {
     if (self.modal && [shortcut isEqual:@"escape"]) {
-        [self send:VUIDismiss key:self.modal value:@"escape"];
+        if ([self canDismiss:YES]) [self send:VUIDismiss key:self.modal value:@"escape"];
         return YES;
     }
     for (NSString *name in self.patches) {
@@ -72,7 +73,53 @@
     }
     return NO;
 }
+- (BOOL)canDismiss:(BOOL)escape {
+    if (!self.modal) return NO;
+    NSInteger policy = [self.styles[self.modal][@"dismiss"] integerValue];
+    return !policy || policy == (escape ? 1 : 2);
+}
+- (void)cancelPointer {
+    NSView *view = self.capture;
+    self.capture = nil;
+    if (view && self.styles[view.identifier][@"pointer"])
+        [self send:VUIDrag key:view.identifier value:@"cancel"];
+}
+- (BOOL)routeKey:(NSString *)chord repeated:(BOOL)repeat {
+    NSView *v = self.views[self.focused] ?: self.views[self.modal ?: @""];
+    if (!v) v = self.window.contentView.subviews.firstObject;
+    if (self.modal && ![self allowed:v]) return NO;
+    for (;v && v != self.window.contentView;v = v.superview) {
+        NSString *key = v.identifier ?: @"";
+        NSDictionary *s = self.styles[key];
+        if ([[s[@"keys"] componentsSeparatedByString:@" "] containsObject:chord]) {
+            if (!repeat || !s[@"repeat"] || [s[@"repeat"] boolValue])
+                [self send:VUIKey key:key value:chord];
+            if (![s[@"bubble"] boolValue]) return YES;
+        }
+        if ([key isEqual:self.modal]) break;
+    }
+    return NO;
+}
 - (BOOL)route:(NSEvent *)e {
+    self.modifiers = e.modifierFlags;
+    if (e.type == NSEventTypeKeyDown || e.type == NSEventTypeKeyUp) {
+        self.keyboardFocus = YES;
+        if ([self.window.firstResponder isKindOfClass:NSTextView.class] &&
+            [(NSTextView *)self.window.firstResponder hasMarkedText]) return NO;
+        NSString *key = e.charactersIgnoringModifiers.lowercaseString ?: @"";
+        NSDictionary *codes = @{@126:@"up",@125:@"down",@123:@"left",@124:@"right",@53:@"escape",@36:@"return",@48:@"tab",@49:@"space"};
+        key = codes[@(e.keyCode)] ?: key;
+        if (e.modifierFlags & NSEventModifierFlagShift) key = [@"shift+" stringByAppendingString:key];
+        if (e.modifierFlags & NSEventModifierFlagOption) key = [@"alt+" stringByAppendingString:key];
+        if (e.modifierFlags & NSEventModifierFlagControl) key = [@"ctrl+" stringByAppendingString:key];
+        if (e.modifierFlags & NSEventModifierFlagCommand) key = [@"cmd+" stringByAppendingString:key];
+        if (e.type == NSEventTypeKeyUp) key = [@"release+" stringByAppendingString:key];
+        if ([self routeKey:key repeated:e.isARepeat]) return YES;
+        if (e.type == NSEventTypeKeyDown && e.keyCode == 53 && self.capture) { [self cancelPointer]; return YES; }
+        if (e.type == NSEventTypeKeyDown && (e.keyCode == 49 || e.keyCode == 36) &&
+            [self.window.firstResponder isKindOfClass:VUIGroup.class])
+            return [(VUIGroup *)self.window.firstResponder accessibilityPerformPress];
+    }
     if (e.type == NSEventTypeKeyUp) {
         NSString *up = [@"up+" stringByAppendingString:e.charactersIgnoringModifiers.lowercaseString ?: @""];
         return self.bindings[up] ? [self shortcut:up] : NO;
@@ -101,17 +148,25 @@
         }
         return [self shortcut:s];
     }
-    BOOL down = e.type == NSEventTypeLeftMouseDown;
-    BOOL up = e.type == NSEventTypeLeftMouseUp;
-    BOOL drag = e.type == NSEventTypeLeftMouseDragged;
+    BOOL down = e.type == NSEventTypeLeftMouseDown || e.type == NSEventTypeRightMouseDown || e.type == NSEventTypeOtherMouseDown;
+    if (down) self.keyboardFocus = NO;
+    BOOL up = e.type == NSEventTypeLeftMouseUp || e.type == NSEventTypeRightMouseUp || e.type == NSEventTypeOtherMouseUp;
+    BOOL drag = e.type == NSEventTypeLeftMouseDragged || e.type == NSEventTypeRightMouseDragged || e.type == NSEventTypeOtherMouseDragged;
     if (!down && !up && !drag && e.type != NSEventTypeRightMouseDown && e.type != NSEventTypeOtherMouseDown &&
         e.type != NSEventTypeMouseMoved && e.type != NSEventTypeScrollWheel) return NO;
     NSView *hit = [self.window.contentView hitTest:e.locationInWindow];
+    if (e.type == NSEventTypeMouseMoved || down) {
+        NSView *tracked = hit;
+        while (tracked && !self.styles[tracked.identifier ?: @""][@"pointer"]) tracked = tracked.superview;
+        if (self.hovered && self.hovered != tracked)
+            [self send:VUIHover key:self.hovered.identifier value:@"leave"];
+        self.hovered = tracked;
+    }
     if (!hit && !self.capture) return NO;
     if (!hit) hit = self.capture;
     if (![self allowed:hit]) return YES;
     if (down && self.modal && hit == self.views[self.modal]) {
-        [self send:VUIDismiss key:self.modal value:@"backdrop"];
+        if ([self canDismiss:NO]) [self send:VUIDismiss key:self.modal value:@"backdrop"];
         return YES;
     }
     BOOL captured = self.capture != nil;
@@ -132,7 +187,12 @@
                       [cursor isEqual:@"crosshair"] ? NSCursor.crosshairCursor : NSCursor.pointingHandCursor;
         [c set];
     }
-    if (down) self.capture = view;
+    if (down) {
+        NSUInteger mask = s[@"buttons"] ? [s[@"buttons"] integerValue] : s[@"pointer"] ? NSUIntegerMax : 1;
+        if (e.buttonNumber < 0 || e.buttonNumber >= 64 || !(mask & (1ULL<<e.buttonNumber))) return NO;
+        self.capture = view;
+        if (view.acceptsFirstResponder) [self.window makeFirstResponder:view];
+    }
     NSPoint pt = [view convertPoint:e.locationInWindow fromView:nil];
     if (s[@"click"] && up && captured && NSPointInRect(pt,view.bounds)) {
         [self send:VUIClick key:key value:@""];
@@ -142,12 +202,12 @@
     VUIAction action = drag ? VUIDrag : e.type == NSEventTypeMouseMoved ? VUIHover :
                        e.type == NSEventTypeScrollWheel ? VUIWheel : VUIPointer;
     if (action == VUIWheel) pt = NSMakePoint(e.scrollingDeltaX,e.scrollingDeltaY);
-    NSString *phase = down ? @"down" : up ? @"up" : drag ? @"drag" :
+    NSString *phase = down && e.buttonNumber == 0 ? @"down" : up ? @"up" : drag ? @"drag" :
                      e.type == NSEventTypeRightMouseDown ? @"right" : e.type == NSEventTypeOtherMouseDown ? @"middle" : @"move";
-    [self send:action key:key value:[NSString stringWithFormat:@"%@ %.3f %.3f %lu %.6f %lu %lu %lu %d", phase,pt.x,pt.y,
+    [self send:action key:key value:[NSString stringWithFormat:@"%@ %.3f %.3f %lu %.6f %lu %lu %lu %d %ld %lu", phase,pt.x,pt.y,
         (unsigned long)e.modifierFlags,e.timestamp,(unsigned long)(down||up?e.clickCount:0),
         (unsigned long)(action==VUIWheel?e.phase:0),(unsigned long)(action==VUIWheel?e.momentumPhase:0),
-        action==VUIWheel && e.hasPreciseScrollingDeltas]];
+        action==VUIWheel && e.hasPreciseScrollingDeltas,(long)((down||up||drag)?e.buttonNumber:0),(unsigned long)NSEvent.pressedMouseButtons]];
     return action != VUIWheel;
 }
 - (void)stopSources {

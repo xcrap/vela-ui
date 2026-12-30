@@ -4,6 +4,8 @@ set -eu
 pkg=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH= cd -- "$pkg/../.." && pwd)
 usage() {
+    echo 'packages/vela-ui/ui new DIRECTORY'
+    echo 'packages/vela-ui/ui wasm VIEW.vel --model MODEL.vel -o DIRECTORY'
     echo 'packages/vela-ui/ui audit TREE.json [--pixels] [--strict]'
     echo 'packages/vela-ui/ui web|qt|replay|pipe FILE.vel [--port N | --steps JSON]'
     echo 'packages/vela-ui/ui run FILE.vel [ARGS...]'
@@ -14,6 +16,18 @@ fail() { echo "vela-ui: $*" >&2; exit 2; }
 case "${1-}" in -h|--help) usage; exit 0 ;; esac
 [ "$#" -ge 2 ] || { usage >&2; exit 2; }
 case "$1" in
+    new)
+        [ "$#" = 2 ] || fail "expected a new directory"
+        dest=$2
+        case "$dest" in /*) ;; *) dest=$PWD/$dest ;; esac
+        mkdir "$dest" || fail "choose a new directory"
+        for name in animation controls desktop display document flow inspect keyboard kit layout motion notice path platform rowindex services session surface table terminal textedit textstyle theme vault wasm window; do
+            cp "$pkg/desktop/$name.vel" "$dest/$name.vel"
+        done
+        cp "$pkg/desktop/counter.vel" "$dest/main.vel"
+        printf '%s\n' "$dest/main.vel"
+        exit 0 ;;
+    wasm) shift; exec python3 -B "$pkg/portable/wasm.py" "$@" ;;
     audit) shift; exec python3 -B "$pkg/portable/audit.py" "$@" ;;
     web|qt|replay|pipe) exec python3 -B "$pkg/portable/host.py" "$@" ;;
 esac

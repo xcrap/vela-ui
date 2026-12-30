@@ -40,6 +40,16 @@ def audit(tree, pixels=False):
                 report('small-target',[w,h])
             if not node.get('label'):
                 report('missing-label',role)
+        if parent in tree and tree[parent]['kind'] == 'stack' and w > 0 and h > 0:
+            for other in siblings[parent]:
+                front, back = sorted([key, other], key=lambda k:tree[k].get('z',0), reverse=True)
+                if tree[front].get('z') == tree[back].get('z') or not tree[front].get('fill'):
+                    continue
+                a,b,c,d = tree[front]['frame']
+                l,t,r,s = tree[back]['frame']
+                if a <= l and b <= t and a+c >= l+r and b+d >= t+s:
+                    issues.append(dict(key=back,issue='overdraw',detail=front))
+            siblings[parent].append(key)
         if parent in tree and tree[parent]['kind'] not in ('stack','scroll'):
             a,b,c,d = tree[parent]['frame']
             if x < a-1 or y < b-1 or x+w > a+c+1 or y+h > b+d+1:

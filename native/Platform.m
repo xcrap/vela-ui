@@ -45,7 +45,11 @@ static vx_result registerKey(NSString *key, NSString *value) {
     registration.index = ++next;
     EventHotKeyID id = {'Vela',next};
     EventHotKeyRef ref;
-    if (RegisterEventHotKey(value.intValue, cmdKey|optionKey, id, GetApplicationEventTarget(),0,&ref) != noErr)
+    NSArray *parts = [value componentsSeparatedByString:@" "];
+    NSInteger bits = parts.count > 1 ? [parts[1] integerValue] : 3;
+    if (bits < 1 || bits > 15) return vx_error("invalid modifiers");
+    UInt32 modifiers = ((bits&1) ? cmdKey : 0) | ((bits&2) ? optionKey : 0) | ((bits&4) ? controlKey : 0) | ((bits&8) ? shiftKey : 0);
+    if (RegisterEventHotKey(value.intValue, modifiers, id, GetApplicationEventTarget(),0,&ref) != noErr)
         return vx_error("hotkey unavailable");
     registration.token = ref;
     if (!host.hotkeys) host.hotkeys = [NSMutableDictionary new];

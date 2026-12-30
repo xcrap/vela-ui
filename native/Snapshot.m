@@ -13,7 +13,9 @@
     if (args.count < 3 || !(args.count % 2)) return @"expected --snapshot FILE [--replay JSON] [--inspect FILE]";
     self.snapshot = args[2];
     for (NSUInteger i = 3; i < args.count; i += 2) {
-        if ([args[i] isEqual:@"--inspect"]) self.inspection = args[i + 1];
+        if ([args[i] isEqual:@"--trace"]) self.trace = args[i + 1];
+        else if ([args[i] isEqual:@"--semantics"]) self.semantics = args[i + 1];
+        else if ([args[i] isEqual:@"--inspect"]) self.inspection = args[i + 1];
         else if ([args[i] isEqual:@"--replay"]) {
             NSData *data = [NSData dataWithContentsOfFile:args[i + 1]];
             id steps = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
@@ -23,6 +25,8 @@
     }
     if (windows.count) {
         NSString *suffix = [NSString stringWithFormat:@".window-%lu",(unsigned long)windows.count + 1];
+        if (self.trace) self.trace = [[self.trace.stringByDeletingPathExtension stringByAppendingString:suffix] stringByAppendingPathExtension:@"json"];
+        if (self.semantics) self.semantics = [[self.semantics.stringByDeletingPathExtension stringByAppendingString:suffix] stringByAppendingPathExtension:@"json"];
         self.snapshot = [[self.snapshot.stringByDeletingPathExtension stringByAppendingString:suffix] stringByAppendingPathExtension:@"png"];
         if (self.inspection)
             self.inspection = [[self.inspection.stringByDeletingPathExtension stringByAppendingString:suffix] stringByAppendingPathExtension:@"json"];
@@ -32,6 +36,36 @@
 
 - (NSString *)play:(NSDictionary *)step {
     if (![step isKindOfClass:NSDictionary.class]) return @"invalid replay action";
+    if (step[@"advance"]) {
+        NSInteger delta = [step[@"advance"] integerValue];
+        if (delta < 0 || delta > 86400000) return @"invalid time step";
+        self.testClock += delta;
+        NSArray *due = [self.deadlines.allKeys sortedArrayUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
+            NSComparisonResult order = [self.deadlines[a] compare:self.deadlines[b]];
+            return order == NSOrderedSame ? [a compare:b] : order;
+        }];
+        for (NSString *key in due) if ([self.deadlines[key] unsignedLongLongValue] <= self.testClock) {
+            [self.deadlines removeObjectForKey:key];
+            [self send:VUITimer key:key value:@""];
+        }
+        if (self.frameKey) [self send:VUIFrame key:self.frameKey value:@(self.testClock).stringValue];
+        if (!self.events.count) [self send:VUIWake key:@"" value:@"clock"];
+        return nil;
+    }
+    if (step[@"focus"]) {
+        NSView *v = self.views[step[@"focus"]];
+        if (!v || ![self allowed:v]) return @"unavailable focus target";
+        if ([self.kinds[v.identifier] isEqual:@"editor"]) v = [(NSScrollView *)v documentView];
+        if (![self.window makeFirstResponder:v]) return @"target refused focus";
+        self.keyboardFocus = YES;
+        [self send:VUIFocus key:step[@"focus"] value:@""];
+        return nil;
+    }
+    if (step[@"chord"]) {
+        if (![step[@"chord"] isKindOfClass:NSString.class]) return @"invalid focused chord";
+        [self routeKey:step[@"chord"] repeated:[step[@"repeat"] boolValue]];
+        return self.events.count ? nil : @"unhandled focused chord";
+    }
     if (step[@"shortcut"]) {
         NSString *key = step[@"shortcut"];
         if (![key isKindOfClass:NSString.class]) return @"invalid shortcut";
@@ -64,16 +98,37 @@
     if (![self allowed:view]) return @"blocked by modal";
     if ([view isKindOfClass:NSControl.class] && ![(NSControl *)view isEnabled])
         return [@"disabled control: " stringByAppendingString:key];
+    if (step[@"preedit"] || step[@"commit"]) {
+        if (![@[@"editor",@"field",@"search"] containsObject:kind]) return @"expected editable text";
+        NSString *text = step[@"preedit"] ?: step[@"commit"];
+        if (![text isKindOfClass:NSString.class]) return @"invalid composition";
+        if (step[@"preedit"]) {
+            self.composition[key] = text;
+            [self send:VUIWake key:key value:[@"preedit " stringByAppendingString:text]];
+            return nil;
+        }
+        [self.composition removeObjectForKey:key];
+        value = text;
+    }
     if ([kind isEqual:@"menu"] || [kind isEqual:@"choice"]) {
         NSInteger index = value.integerValue;
         BOOL choice = [kind isEqual:@"choice"];
         NSArray *items = [self.patches[key][choice ? 1 : 2] componentsSeparatedByString:@"\n"];
         if (index < 0 || index >= items.count) return @"invalid menu item";
+        NSString *mask = self.styles[key][@"disabledItems"];
+        if (index < mask.length && [mask characterAtIndex:index] == '1') return @"disabled menu item";
         [self send:choice ? VUIChange : VUIMenu key:key value:@(index).stringValue];
     } else if (self.styles[key][@"click"]) {
         [self send:VUIClick key:key value:@""];
     } else if (self.styles[key][@"pointer"]) {
-        [self send:[value hasPrefix:@"drag "] ? VUIDrag : VUIPointer key:key value:value ?: @""];
+        if ([value hasPrefix:@"down "]) self.capture = view;
+        if ([value hasPrefix:@"up "] || [value isEqual:@"cancel"]) self.capture = nil;
+        if ([value hasPrefix:@"move "]) self.hovered = view;
+        if ([value isEqual:@"leave"]) self.hovered = nil;
+        VUIAction a = [value hasPrefix:@"drag "] || [value isEqual:@"cancel"] ? VUIDrag :
+                      [value hasPrefix:@"move "] || [value isEqual:@"leave"] ? VUIHover :
+                      [value hasPrefix:@"wheel "] ? VUIWheel : VUIPointer;
+        [self send:a key:key value:value ?: @""];
     } else if ([kind isEqual:@"scroll"]) {
         NSScrollView *scroll = (NSScrollView *)view;
         [scroll.documentView scrollPoint:NSMakePoint(0,value.integerValue)];
@@ -126,6 +181,32 @@
         NSDictionary *tree = self.inspect;
         NSData *json = [NSJSONSerialization dataWithJSONObject:tree options:NSJSONWritingSortedKeys error:nil];
         if (![json writeToFile:self.inspection atomically:YES]) return @"could not write inspection";
+    }
+    if (self.trace) {
+        NSData *frames = [NSJSONSerialization dataWithJSONObject:self.timeline options:NSJSONWritingSortedKeys error:nil];
+        if (![frames writeToFile:self.trace atomically:YES]) return @"could not write trace";
+    }
+    if (self.semantics) {
+        NSMutableArray *nodes = [NSMutableArray new];
+        NSDictionary *tree = self.inspect;
+        for (NSString *key in tree) {
+            NSDictionary *info = tree[key];
+            if ([info[@"hidden"] boolValue] || [info[@"blocked"] boolValue] || self.styles[key][@"decorative"]) continue;
+            if ([info[@"role"] isEqual:@"AXUnknown"] && ![info[@"label"] length]) continue;
+            [nodes addObject:@{@"key":key,@"parent":info[@"parent"],@"role":info[@"role"],@"label":info[@"label"],
+               @"focus":info[@"focused"],@"level":self.styles[key][@"level"] ?: @"",
+               @"locale":self.styles[key][@"locale"] ?: @"",@"order":@([self.styles[key][@"order"] integerValue]),
+               @"enabled":info[@"enabled"] ?: @YES,@"selected":info[@"state"] ?: self.styles[key][@"selected"] ?: @0,
+               @"frame":info[@"frame"]}];
+        }
+        [nodes sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b){
+            NSComparisonResult r = [a[@"order"] compare:b[@"order"]];
+            if (r == 0) r = [a[@"frame"][1] compare:b[@"frame"][1]];
+            if (r == 0) r = [a[@"frame"][0] compare:b[@"frame"][0]];
+            return r == 0 ? [a[@"key"] compare:b[@"key"]] : r;
+        }];
+        NSData *semantics = [NSJSONSerialization dataWithJSONObject:nodes options:NSJSONWritingSortedKeys error:nil];
+        if (![semantics writeToFile:self.semantics atomically:YES]) return @"could not write semantics";
     }
     self.closed = YES;
     return nil;
@@ -193,6 +274,10 @@ static NSNumber *sampleContrast(NSBitmapImageRep *image, NSView *root, NSRect ar
         if ([parent.superview isKindOfClass:NSClipView.class]) parent = parent.enclosingScrollView;
         item[@"parent"] = parent.identifier ?: @"";
         item[@"role"] = view.accessibilityRole ?: @"";
+        item[@"z"] = @([view.superview.subviews indexOfObjectIdenticalTo:view]);
+        item[@"pressed"] = @(self.capture == view);
+        item[@"hover"] = @(self.hovered == view);
+        if ([view isKindOfClass:NSScrollView.class]) item[@"scroll"] = @(((NSScrollView *)view).contentView.bounds.origin.y);
         item[@"help"] = view.toolTip ?: @"";
         item[@"focused"] = @([self.focused isEqual:key]);
         item[@"blocked"] = @(![self allowed:view]);

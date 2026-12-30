@@ -30,13 +30,39 @@ vx_result VUIString(NSString *value) {
     if (!key || ![self.seen containsObject:key]) return;
     [self send:VUIScroll key:key value:@((NSInteger)MAX(0,clip.bounds.origin.y)).stringValue];
 }
-- (void)windowDidResize:(NSNotification *)note { [self send:VUIResize key:@"" value:@""]; }
+- (void)windowDidResize:(NSNotification *)note {
+    if (self.window.inLiveResize && self.samples.count && !self.rendering) {
+        NSSize now = self.window.contentView.bounds.size;
+        CGFloat dx = (now.width-self.sampleSize.width)/64, dy = (now.height-self.sampleSize.height)/64;
+        for (NSArray *sample in self.samples) {
+            NSView *view = sample[0];
+            NSRect a = [sample[1] rectValue], b = [sample[2] rectValue];
+            NSRect next = NSMakeRect(round(a.origin.x + dx*(b.origin.x-a.origin.x)),
+                                     round(a.origin.y + dy*(b.origin.y-a.origin.y)),
+                                     MAX(0,round(a.size.width + dx*(b.size.width-a.size.width))),
+                                     MAX(0,round(a.size.height + dy*(b.size.height-a.size.height))));
+            view.frame = next;
+            if ([self.kinds[view.identifier] isEqual:@"scroll"]) {
+                NSScrollView *scroll = (NSScrollView *)view;
+                CGFloat natural = [sample[3] doubleValue];
+                [scroll.documentView setFrameSize:NSMakeSize(scroll.contentSize.width,MAX(next.size.height,natural))];
+            }
+        }
+    }
+    [self send:VUIResize key:@"" value:@""];
+}
 - (BOOL)windowShouldClose:(NSWindow *)window {
-    if (!self.confirmClose) return YES;
+    if (!self.confirmClose && self.quitPolicy != 2) return YES;
     [self send:VUIRequestClose key:@"" value:@""];
     return NO;
 }
-- (void)windowWillClose:(NSNotification *)note { self.closed = YES; [self stopSources]; }
+- (void)windowDidResignKey:(NSNotification *)note { [self cancelPointer]; }
+- (void)windowWillClose:(NSNotification *)note {
+    self.closed = YES;
+    [self stopSources];
+    if (self.quitPolicy == 1 && [self.name isEqual:@"main"])
+        for (VUIHost *sibling in windows.allValues) if (sibling != self && !sibling.closed) [sibling.window close];
+}
 @end
 
 static void installMenu(NSString *title) {
@@ -76,6 +102,13 @@ vx_result vx_ext_uiCreate(const char *name, const char *title, uint64_t w, uint6
         host.events = [NSMutableArray new];
         host.seen = [NSMutableSet new];
         host.timers = [NSMutableDictionary new];
+        host.deadlines = [NSMutableDictionary new];
+        host.timeline = [NSMutableArray new];
+        host.composition = [NSMutableDictionary new];
+        host.metrics = [NSMutableDictionary new];
+        host.resources = [NSMutableDictionary new];
+        host.symbols = [NSMutableDictionary new];
+        host.samples = [NSMutableArray new];
         NSString *error = [host prepareSnapshot];
         if (error) return vx_error(error.UTF8String);
         if (first) [NSApp setActivationPolicy:host.snapshot ? NSApplicationActivationPolicyProhibited : NSApplicationActivationPolicyRegular];
@@ -126,6 +159,7 @@ void vx_ext_uiAfter(const char *key, uint64_t milliseconds) {
     @autoreleasepool {
         NSString *name = @(key);
         [host.timers[name] invalidate];
+        if (host.snapshot) { host.deadlines[name] = @(host.testClock + milliseconds); return; }
         __weak VUIHost *owner = host;
         host.timers[name] = [NSTimer scheduledTimerWithTimeInterval:milliseconds / 1000.0 repeats:NO block:^(NSTimer *timer) {
             [owner.timers removeObjectForKey:name];
@@ -140,6 +174,19 @@ void vx_ext_uiFullscreen(void) {
 void vx_ext_uiQuit(void) { @autoreleasepool { [host.window close]; host.closed = YES; } }
 void vx_ext_uiBegin(void) {
     host.rendering = YES;
+    host.sampleSize = host.window.contentView.bounds.size;
+    [host.samples removeAllObjects];
+    host.sharedFrames = [NSMutableDictionary new];
+    for (NSString *key in host.views) {
+        NSString *tag = host.styles[key][@"shared"];
+        NSView *source = host.views[key];
+        if (tag.length && source.window && !source.hidden)
+            host.sharedFrames[tag] = [NSValue valueWithRect:[source convertRect:source.bounds toView:nil]];
+    }
+    host.frameStart = (uint64_t)(NSProcessInfo.processInfo.systemUptime * 1000000);
+    host.frameUpdates = 0;
+    host.changedRoles = 0;
+    host.createdViews = 0;
     [host.seen removeAllObjects];
     host.stackOrder = [NSMutableDictionary new];
 }
@@ -155,6 +202,7 @@ vx_result vx_ext_uiMount(const char *kind, const char *key, const char *parent, 
         NSView *view = host.views[name];
         BOOL created = ![host.kinds[name] isEqual:role];
         if (created) {
+            host.createdViews++;
             [view removeFromSuperview];
             view = [host make:role];
             if (!view) return vx_error([@"unknown desktop role: " stringByAppendingString:role].UTF8String);
@@ -196,25 +244,44 @@ vx_result vx_ext_uiMount(const char *kind, const char *key, const char *parent, 
             return vx_ok("",0);
         }
         host.updates++;
+        host.frameUpdates++;
         host.patches[name] = patch;
-        s = VUIOptions(@(options));
+        if (!host.cache || host.cache.count > 2048) host.cache = [NSMutableDictionary new];
+        NSString *styleKey = @(options);
+        s = host.cache[styleKey];
+        if (!s) { s = VUIOptions(styleKey); host.cache[styleKey] = s; }
+        NSDictionary *old = host.styles[name];
+        if (created || ![(old[@"role"] ?: @"") isEqual:(s[@"role"] ?: @"")] ||
+            ![(old[@"label"] ?: @"") isEqual:(s[@"label"] ?: @"")] ||
+            ![(old[@"selected"] ?: @"") isEqual:(s[@"selected"] ?: @"")] ||
+            ![(old[@"expanded"] ?: @"") isEqual:(s[@"expanded"] ?: @"")]) host.changedRoles++;
         host.styles[name] = s;
         NSString *error = [host configure:view kind:role label:@(label) value:@(value)
                                      tint:@(tint) fill:@(fill) shortcut:@(shortcut) enabled:!*disabled];
         if (!error) error = VUIStyle(view, s, animate);
         if (!error && [role isEqual:@"slider"]) [(NSSlider *)view setDoubleValue:[@(value) doubleValue]];
-        if (animate) VUIAnimate(view,prior,created,s);
+        NSValue *origin = s[@"shared"] ? host.sharedFrames[s[@"shared"]] : nil;
+        if (created && origin) prior = [owner convertRect:origin.rectValue fromView:nil];
+        if (animate) VUIAnimate(view,prior,created && !origin,s);
         if (error) return vx_error([NSString stringWithFormat:@"%@ at %@", error, name].UTF8String);
         return vx_ok("",0);
     }
 }
 
+void vx_ext_uiResizeSample(const char *key, uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint64_t content) {
+    @autoreleasepool {
+        NSView *view = host.views[@(key)];
+        if (view) [host.samples addObject:@[view,[NSValue valueWithRect:view.frame],
+                                            [NSValue valueWithRect:NSMakeRect(x,y,w,h)],@(content)]];
+    }
+}
 void vx_ext_uiPresent(void) {
   @autoreleasepool {
     host.frames++;
     for (NSString *key in host.views.allKeys) {
         if ([host.seen containsObject:key]) continue;
-        if (host.capture == host.views[key]) host.capture = nil;
+        if (host.capture == host.views[key]) [host cancelPointer];
+        [host.composition removeObjectForKey:key];
         VUIRemove(host.views[key], host.snapshot ? nil : host.styles[key]);
         [host.styles removeObjectForKey:key];
         [host.patches removeObjectForKey:key];
@@ -243,6 +310,27 @@ void vx_ext_uiPresent(void) {
     [host.window recalculateKeyViewLoop];
     [host.window.contentView layoutSubtreeIfNeeded];
     [host.window displayIfNeeded];
+    uint64_t micros = (uint64_t)(NSProcessInfo.processInfo.systemUptime * 1000000) - host.frameStart;
+    NSInteger reason = host.current ? [host.current[0] integerValue] : -1;
+    NSString *phase = !host.started || host.createdViews ? @"rebuild" :
+                      reason == VUIResize ? @"relayout" : host.frameUpdates ? @"paint" : @"idle";
+    NSMutableDictionary *sample = [@{@"frame":@(host.frames), @"phase":phase, @"mountMicros":@(micros),
+        @"created":@(host.createdViews), @"views":@(host.views.count), @"updated":@(host.frameUpdates),
+        @"styleCount":@(host.cache.count), @"semanticUpdates":@(host.changedRoles),
+        @"focus":host.focused, @"action":@(reason), @"key":host.current[1] ?: @"",
+        @"hover":host.hovered.identifier ?: @"", @"pressed":host.capture.identifier ?: @""} mutableCopy];
+    if (host.trace) {
+        NSMutableDictionary *scrolls = [NSMutableDictionary new];
+        for (NSString *key in host.views) {
+            NSView *view = host.views[key];
+            if ([view isKindOfClass:NSScrollView.class]) scrolls[key] = @(((NSScrollView *)view).contentView.bounds.origin.y);
+        }
+        sample[@"scrolls"] = scrolls;
+        sample[@"clock"] = @(host.testClock);
+        sample[@"composition"] = host.composition.allKeys;
+    }
+    [host.timeline addObject:sample];
+    if (!host.trace && host.timeline.count > 120) [host.timeline removeObjectAtIndex:0];
     host.started = YES;
     host.rendering = NO;
   }

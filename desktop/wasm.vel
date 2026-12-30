@@ -1,0 +1,10 @@
+import desktop
+
+// Public: Bind the most recent control to a scalar WebAssembly reducer.
+// The title uses {value} as a placeholder. Numeric outputs can also drive
+// control values, availability, position and size.
+enum Target { Title, Value, Disabled, X, Y, Width, Height }
+fn event(mut v: stringVector, id: u64) { desktop.style(mut v, "event", text(id)) }
+fn bind(mut v: stringVector, id: u64, target: Target) {
+    desktop.style(mut v, "read" + text(u64(target)), text(id))
+}

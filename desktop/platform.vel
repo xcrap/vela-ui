@@ -1,0 +1,44 @@
+import desktop
+import window
+
+enum Side { Left, Right, Top, Bottom }
+enum Tabs { Automatic, Preferred, Disallowed }
+enum Exit { LastWindow, MainWindow, Explicit }
+enum Chrome { Default, Expanded, Preference, Unified, Compact }
+
+fn popup(anchor: string, side: Side, align: desktop.Align, width: u64, transient: bool, message: string) -> Result {
+    return window.uiService("popup", anchor, text(u64(side)) + " " + text(u64(align)) + " " + text(width) + " " + desktop.bit(transient) + "\n" + message)
+}
+fn hidePopup() -> Result { return window.uiService("popup.close", "", "") }
+fn tabGroup(name: string, policy: Tabs) -> Result { return window.uiService("tabs", name, text(u64(policy))) }
+fn joinTab(other: string) -> Result { return window.uiService("tab.join", other, "") }
+fn quitPolicy(policy: Exit) -> Result { return window.uiService("quit.policy", "", text(u64(policy))) }
+fn toolbar(mode: Chrome, title: bool) -> Result { return window.uiService("toolbar", desktop.bit(title), text(u64(mode))) }
+fn displays() -> Result { return window.uiService("displays", "", "") }
+fn onDisplay(index: u64) -> Result { return window.uiService("onDisplay", "", text(index)) }
+fn privacy(enabled: bool) -> Result { return window.uiService("privacy", "", desktop.bit(enabled)) }
+fn copyImage(path: string) -> Result { return window.uiService("clipboard.image", "", path) }
+fn pasteImage(path: string) -> Result { return window.uiService("clipboard.save", "", path) }
+fn copyFiles(paths: stringVector) -> Result {
+    for s in paths { if contains(s, "\n") { return failure("expected one path per line") } }
+    return window.uiService("clipboard.files", "", joinText(paths, "\n"))
+}
+fn pasteFiles() -> Result { return window.uiService("clipboard.paths", "", "") }
+fn accessibilityFocus(key: string) -> Result { return window.uiService("axFocus", key, "") }
+fn focusVisible() -> Result { return window.uiService("focusVisible", "", "") }
+fn inputState(key: string) -> Result { return window.uiService("input.state", key, "") }
+fn timeline() -> Result { return window.uiService("timeline", "", "") }
+
+// Public: Modifier bits are command 1, option 2, control 4 and shift 8.
+fn shortcut(key: string, virtualKey: u64, flags: u64) -> Result {
+    if flags > 15 || flags == 0 || virtualKey > 127 { return failure("invalid hotkey") }
+    return window.uiService("hotkey", key, text(virtualKey) + " " + text(flags))
+}
+fn menuItem(mut records: stringVector, level: u64, title: string, shortcut: string, checked: bool, enabled: bool) {
+    if contains(title, "\n") || contains(title, "\t") || contains(shortcut, "\n") || contains(shortcut, "\t") || shortcut.len > 1 { fail("invalid menu entry") }
+    push(mut records, text(level) + "\t" + title + "\t" + shortcut + "\t" + desktop.bit(checked) + "\t" + desktop.bit(enabled))
+}
+fn installMenu(key: string, title: string, records: stringVector) -> Result {
+    if title == "" || contains(title, "\n") { return failure("invalid menu title") }
+    return window.uiService("menu.tree", key, title + "\n" + joinText(records, "\n"))
+}

@@ -17,9 +17,23 @@ def run(*command, check=True):
 
 
 class Portable(unittest.TestCase):
+    def test_new(self):
+        with tempfile.TemporaryDirectory() as output:
+            app = Path(output)/"Example"
+            run(UI, "new", app)
+            self.assertTrue((app/"main.vel").is_file())
+            duplicate = run(UI, "new", app, check=False)
+            self.assertNotEqual(duplicate.returncode, 0)
+            result = run(UI, "replay", app/"main.vel")
+            self.assertEqual(json.loads(result.stdout)["title"], "Counter")
+
     def test_components(self):
         output = run(ROOT / "vela", "run", DESKTOP / "features.vel")
         self.assertIn("component checks passed", output.stdout)
+
+    def test_parity(self):
+        output = run(ROOT / "vela", "run", DESKTOP / "parity.vel")
+        self.assertIn("parity checks passed", output.stdout)
 
     def test_portable_stream(self):
         actions = [
@@ -51,7 +65,7 @@ class Native(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
         cls.folder = Path(tmp.name)
-        for app in ("counter", "checklist", "gallery", "list", "admin", "widgets", "gpu", "multi", "sections"):
+        for app in ("counter", "checklist", "gallery", "list", "admin", "widgets", "gpu", "multi", "sections", "catalog"):
             run(UI, "build", DESKTOP / (app + ".vel"), "-o", cls.folder / app)
 
     def replay(self, app, steps, error=None):
@@ -160,6 +174,37 @@ class Native(unittest.TestCase):
         self.assertEqual(tree["edit.19"]["label"],title)
         self.assertNotIn("dialog",tree)
 
+    def test_writing(self):
+        body = "One two\n\nThree 🌊"
+        steps = [{"key":"edit.0"}, {"key":"body","value":body}]
+        tree = self.replay("admin", steps)
+        self.assertEqual(tree["word.count"]["value"], "4 words")
+        steps += [{"key":"mode", "value":"1"}]
+        tree = self.replay("admin", steps)
+        self.assertEqual(tree["preview.copy"]["value"], body)
+        tree = self.replay("admin", steps + [{"key":"confirm"}, {"key":"edit.0"}])
+        self.assertEqual(tree["body"]["value"], body)
+        tree = self.replay("admin", [{"key":"search", "value":"missing-title"}, {"key":"empty.action"}])
+        self.assertIn("edit.0", tree)
+
+    def test_history(self):
+        tape = self.folder / "ime.json"
+        tape.write_text(json.dumps([{"key":"new"}, {"focus":"title"}, {"key":"title","preedit":"あ"},
+                                    {"key":"title","commit":"日本"}, {"advance":500}]))
+        trace = self.folder / "trace.json"
+        semantics = self.folder / "semantics.json"
+        run(self.folder / "admin", "--snapshot", self.folder / "ime.png", "--trace", trace,
+            "--semantics", semantics, "--replay", tape)
+        frames = json.loads(trace.read_text())
+        self.assertEqual(frames[-1]["clock"], 500)
+        self.assertEqual(frames[-1]["created"], 0)
+        self.assertTrue(any("title" in frame["composition"] for frame in frames))
+        self.assertFalse(frames[-1]["composition"])
+        nodes = {item["key"]:item for item in json.loads(semantics.read_text())}
+        self.assertIn("title", nodes)
+        self.assertNotIn("stories", nodes)
+        self.replay("admin", [{"advance":-1}], "invalid time step")
+
     def test_commands_and_validation(self):
         tree = self.replay("admin", [{"shortcut": "k"}, {"key": "command", "value": "over", "submit": True}])
         self.assertIn("stats.1", tree)
@@ -210,6 +255,25 @@ class Native(unittest.TestCase):
         self.assertNotIn("rail",tree)
         self.assertLessEqual(sum(tree["new"]["frame"][::2]),390)
 
+    def test_review_queue(self):
+        for steps in [[{"key":"overview"}], [{"width":375,"height":790},{"key":"navigation","value":"1"}]]:
+            tree = self.replay("admin", steps + [{"key":"review.1"}])
+            self.assertEqual(tree["title"]["value"], "Inside the tea fields of Gorreana")
+            changed = self.replay("admin", steps + [{"key":"review.1"}, {"key":"status","value":"0"}, {"key":"confirm"}])
+            self.assertNotIn("review.1", changed)
+            self.assertIn("stats.1", changed)
+
+    def test_catalog(self):
+        tree = self.replay("catalog", [{"key":"measure"}, {"key":"bounds/low","value":"98"}])
+        self.assertEqual(tree["summary.body"]["value"], "Text checks passed")
+        self.assertEqual(tree["limits"]["value"], "80 to 80 words")
+        self.assertEqual(tree["bounds/low"]["frame"], tree["bounds/high"]["frame"])
+        self.replay("catalog", [{"key":"menu","value":"1"}], "disabled menu item")
+        tree = self.replay("catalog", [{"key":"task.trigger"}, {"key":"task/2"}])
+        self.assertEqual(tree["summary.body"]["value"], "Publish")
+        tree = self.replay("catalog", [{"key":"tab/1"}])
+        self.assertEqual(tree["chart"]["dropped"], 0)
+
     def test_widgets(self):
         tree = self.replay("widgets", [{"key":"menu","value":"1"},{"key":"amount","value":"49"}])
         self.assertEqual(tree["amount"]["value"], 50)
@@ -236,7 +300,7 @@ class Native(unittest.TestCase):
             self.skipTest("Metal is unavailable on this host")
         self.assertEqual(result.returncode, 0, result.stderr)
         replay = self.folder / "shader.json"
-        replay.write_text('[{"key":"swap"}]')
+        replay.write_text('[{"key":"test"},{"key":"swap"}]')
         last = self.folder / "last.png"
         run(self.folder / "gpu", "--snapshot", last, "--replay", replay)
         self.assertNotEqual(first.read_bytes(), last.read_bytes())

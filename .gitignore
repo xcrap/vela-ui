@@ -3,3 +3,6 @@
 __pycache__/
 *.py[cod]
 /target/
+mobile/android/.gradle/
+mobile/android/build/
+mobile/android/local.properties

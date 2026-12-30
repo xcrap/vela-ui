@@ -45,12 +45,10 @@ fn main() {
     bindings = dict()
     intents(mut bindings)
     rows = stringVector()
-    data = window.load("studio.rows")?
-    if data == "" { stories.seed(mut rows) }
-    else {
-        stories.unpack(data, mut rows)?
-        stories.validate(rows)?
-    }
+    current = window.load("studio.catalog.v2")?
+    previous = ""
+    if current == "" { previous = window.load("studio.rows")? }
+    stories.restoreRows(current, previous, mut rows)?
     prefs = stringVector()
     settings = window.load("studio.prefs")?
     stories.unpack(settings, mut prefs)?
@@ -88,12 +86,17 @@ fn main() {
         workspace.draw(mut v, s, d, q, selection, rows, ids, marks, savedName, window.width())
         e = window.nextCached(v, mut prior, mut frames)?
         if e.action == desktop.Action.Close { break }
+        if e.key == "command" && e.action == desktop.Action.Key {
+            d.highlight = stories.stepCommand(d.title, d.highlight, e.value == "up")
+            continue
+        }
         if e.key == "command" && e.action == desktop.Action.Submit {
-            hit = stories.firstMatch(e.value)
+            hit = stories.matchCommand(e.value, d.highlight)
             if hit == "" { continue }
             e = desktop.event(desktop.Action.Click, hit, "")
         }
         key = e.key
+        if key == "reviews.all" { key = "review" }
         intent = Intent(flow.message(bindings, e, 0))
         changed = false
         store = false
@@ -113,7 +116,12 @@ fn main() {
             if e.number == 7 { intent = Intent.SaveView }
             if e.number == 8 { key = "saved" }
         }
-        if intent == Intent.Cancel {
+        if key == "empty.action" {
+            q = initial()
+            reset = true
+        } else if key == "body" { d.body = e.value }
+        else if key == "mode" { d.highlight = e.number }
+        else if intent == Intent.Cancel {
             s.panel = stories.Panel.None
         } else if intent == Intent.New || intent == Intent.Commands || intent == Intent.SaveView {
             d = stories.newDraft(rows.len / stories.fields)
@@ -168,6 +176,7 @@ fn main() {
         } else if key == "title" || key == "command" {
             d.touched = true
             d.title = e.value
+            d.highlight = 0
         }
         else if key == "author" { d.author = e.number }
         else if key == "topic" { d.topic = e.number }
@@ -200,6 +209,15 @@ fn main() {
             }
         } else if key == "selectAll" || key == "clear" {
             selection = table.reset(selection, key == "selectAll")
+        } else if s.section == 2 && contains(key, "review.") {
+            for id in ids {
+                if key == "review." + text(id) {
+                    d = stories.read(rows, id)
+                    s.panel = stories.Panel.Edit
+                    window.focus("title")
+                    break
+                }
+            }
         } else if key == "stories" || key == "overview" || key == "cmd.overview" || key == "archive" || key == "cmd.archive" || key == "review" || key == "drafts" || key == "saved" || intent == Intent.Search || contains(key, "stats.") || contains(key, "author.") {
             s.panel = stories.Panel.None
             s.section = 0
@@ -213,7 +231,9 @@ fn main() {
                 if key == "stats." + text(j) { q.filter = j + 1 }
                 if key == "author." + text(j) { q.search = stories.name(j) }
             }
-            if intent == Intent.Search { window.focus("search") }
+            if intent == Intent.Search {
+                window.focus("search")
+            }
             reset = true
         } else {
             for j in 0..4 {
@@ -230,7 +250,10 @@ fn main() {
             }
         }
         if reset { selection = table.reset(selection, false) }
-        if changed { window.save("studio.rows", stories.pack(rows))? }
+        if s.section != 2 && (key == "page.back" || key == "page.next" || key == "search" || key == "filter" || contains(key, "sort.")) {
+            window.scrollTo("bodyList", 0)?
+        }
+        if changed { window.save("studio.catalog.v2", stories.pack(rows))? }
         if store { preferences(s, savedName, saved)? }
     }
 }

@@ -4,7 +4,8 @@ import kit
 
 // The example's data model. IDs are append-only indices. Moving a story
 // to the archive retains its editorial status, author and position.
-const fields = 5
+const fields = 6
+const body = 5
 const title = 0
 const author = 1
 const topic = 2
@@ -32,6 +33,8 @@ struct Draft {
     topic: u64
     status: u64
     touched: bool
+    body: string
+    highlight: u64
 }
 fn screen() -> Screen { return Screen(0, Panel.None, false, false, 15, false, "", false) }
 struct Command {
@@ -47,15 +50,37 @@ fn command(i: u64) -> Command {
     if i == 3 { return Command("cmd.settings", "Settings", "gearshape") }
     return Command("cmd.overview", "Overview", "square.grid.2x2")
 }
-fn firstMatch(query: string) -> string {
+fn matchCommand(query: string, index: u64) -> string {
     needle = table.fold(query)
+    found = 0
     for i in 0..commands {
         item = command(i)
-        if contains(table.fold(item.title), needle) { return item.key }
+        if contains(table.fold(item.title), needle) {
+            if found == index { return item.key }
+            found = found + 1
+        }
     }
     return ""
 }
-fn newDraft(id: u64) -> Draft { return Draft(id, "", 0, 0, 2, false) }
+fn stepCommand(query: string, index: u64, previous: bool) -> u64 {
+    total = 0
+    while total < commands && matchCommand(query, total) != "" { total = total + 1 }
+    if total == 0 { return 0 }
+    if previous { return (index + total - 1) % total }
+    return (index + 1) % total
+}
+fn words(content: string) -> string {
+    n = 0
+    gap = true
+    for c in content {
+        if c > 32 && gap { n = n + 1 }
+        gap = c <= 32
+    }
+    if n == 1 { return "1 word" }
+    return text(n) + " words"
+}
+
+fn newDraft(id: u64) -> Draft { return Draft(id, "", 0, 0, 2, false, "", 0) }
 fn name(i: u64) -> string {
     if i == 0 { return "Clara Silva" }
     if i == 1 { return "Tomás Costa" }
@@ -85,6 +110,7 @@ fn add(mut rows: stringVector, headline: string, writer: u64, categoryID: u64, s
     push(mut rows, text(categoryID))
     push(mut rows, text(state))
     push(mut rows, "0")
+    push(mut rows, "")
 }
 fn seed(mut rows: stringVector) {
     add(mut rows, "The blue hour at Sete Cidades", 0, 0, 0)
@@ -106,12 +132,15 @@ fn seed(mut rows: stringVector) {
     add(mut rows, "Whales on the spring migration", 3, 2, 0)
     add(mut rows, "Rediscovering the old harbour", 0, 1, 2)
     add(mut rows, "A winter crossing to Faial", 2, 0, 0)
-    rows[rows.len - 1] = "1"
+    rows[rows.len - fields + archive] = "1"
+    rows[body] = "By the time the first bus reaches the rim of the caldera, the lamps in the village below are already off. From the old road the two lakes look like one.\n\nFollow the path towards the aqueduct and look back when the trees open up. The green of the shallows is the first colour to return."
+    rows[fields + body] = "The factory floor smells of warm leaves. Outside, rows of tea trace the slope all the way down to the sea. The first picking of the morning arrives in loose green bundles."
+    rows[fields * 2 + body] = "We left the mountain house in the dark. For the first hour the only landmarks were the numbered posts and the circle of light at our feet."
 }
 
 fn read(rows: stringVector, id: u64) -> Draft {
     a = id * fields
-    return Draft(id, rows[a], desktop.number(rows[a + author]), desktop.number(rows[a + topic]), desktop.number(rows[a + status]), false)
+    return Draft(id, rows[a], desktop.number(rows[a + author]), desktop.number(rows[a + topic]), desktop.number(rows[a + status]), false, rows[a + body], 0)
 }
 fn apply(mut rows: stringVector, d: Draft) -> Result {
     if kit.required(d.title) != "" || d.id > rows.len / fields || d.author > 3 || d.topic > 3 || d.status > 2 {
@@ -125,6 +154,7 @@ fn apply(mut rows: stringVector, d: Draft) -> Result {
         rows[a + topic] = text(d.topic)
         rows[a + status] = text(d.status)
     }
+    rows[d.id * fields + body] = d.body
     return success("")
 }
 
@@ -198,11 +228,27 @@ fn validate(rows: stringVector) -> Result {
         a = i * fields
         d = read(rows, i)
         if kit.required(d.title) != "" || d.status >= 3 || d.author >= 4 || d.topic >= 4 { return failure("invalid record") }
-        for j in 1..fields {
+        for j in 1..body {
             value = rows[a + j]
             if text(desktop.number(value)) != value { return failure("invalid record field") }
         }
         if rows[a + archive] != "0" && rows[a + archive] != "1" { return failure("invalid archive") }
     }
     return success("")
+}
+
+// Read the five-column format from earlier versions without modifying it.
+fn restoreRows(current: string, previous: string, mut rows: stringVector) -> Result {
+    if current != "" { unpack(current, mut rows)? }
+    else if previous != "" {
+        old = stringVector()
+        unpack(previous, mut old)?
+        if old.len % 5 != 0 { return failure("incomplete legacy story") }
+        clear(mut rows)
+        for i in 0..old.len {
+            push(mut rows, old[i])
+            if i % 5 == 4 { push(mut rows, "") }
+        }
+    } else { seed(mut rows) }
+    return validate(rows)
 }

@@ -98,8 +98,12 @@
         return field;
     }
     if ([kind isEqual:@"toggle"]) return [NSSwitch new];
-    if ([kind isEqual:@"slider"]) return [NSSlider sliderWithValue:0 minValue:0 maxValue:100
-                                                         target:self action:@selector(activate:)];
+    if ([kind isEqual:@"slider"]) {
+        VUISlider *slider = [VUISlider new];
+        slider.target = self;
+        slider.action = @selector(activate:);
+        return slider;
+    }
     if ([kind isEqual:@"segments"]) return [NSSegmentedControl new];
     if ([kind isEqual:@"select"]) return [NSPopUpButton new];
     if ([kind isEqual:@"spinner"] || [kind isEqual:@"progress"]) {
@@ -193,6 +197,12 @@
         NSTextView *text = scroll.documentView;
         text.identifier = view.identifier;
         text.editable = enabled;
+        BOOL reading = [self.styles[view.identifier][@"reading"] boolValue];
+        text.font = [NSFont systemFontOfSize:reading ? 16 : 14];
+        text.textContainerInset = NSMakeSize(reading ? 0 : 7,reading ? 1 : 9);
+        text.drawsBackground = !reading;
+        scroll.borderType = reading || self.styles[view.identifier][@"plain"] || self.styles[view.identifier][@"border"] ? NSNoBorder : NSBezelBorder;
+        if (reading) text.textColor = NSColor.labelColor;
         if (self.styles[view.identifier][@"terminal"]) {
             text.font = [NSFont monospacedSystemFontOfSize:13 weight:NSFontWeightRegular];
             text.backgroundColor = VUIColor(@"151B20");
@@ -206,7 +216,15 @@
             if (self.styles[view.identifier][@"terminal"]) [text scrollRangeToVisible:NSMakeRange(value.length,0)];
         }
     } else if ([kind isEqual:@"toggle"]) {
-        ((NSSwitch *)view).state = value.integerValue;
+        NSSwitch *toggle = (NSSwitch *)view;
+        NSDictionary *s = self.styles[view.identifier];
+        toggle.controlSize = [s[@"compact"] boolValue] ? NSControlSizeSmall : NSControlSizeRegular;
+        if (toggle.state != value.integerValue && self.started && !self.snapshot && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
+            [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
+                ctx.duration = s[@"duration"] ? [s[@"duration"] doubleValue]/1000 : .16;
+                toggle.animator.state = value.integerValue;
+            } completionHandler:nil];
+        } else toggle.state = value.integerValue;
     } else if ([kind isEqual:@"slider"]) {
         ((NSSlider *)view).doubleValue = value.doubleValue;
     } else if ([kind isEqual:@"meter"]) {
@@ -244,8 +262,16 @@
         NSImageView *image = (NSImageView *)view;
         image.imageScaling = NSImageScaleProportionallyUpOrDown;
         if ([kind isEqual:@"icon"]) {
-            image.image = [NSImage imageWithSystemSymbolName:value accessibilityDescription:label];
-            image.contentTintColor = ink ?: NSColor.labelColor;
+            NSDictionary *s = self.styles[view.identifier];
+            NSImage *base = self.symbols[value] ?: [NSImage imageWithSystemSymbolName:value accessibilityDescription:label];
+            NSImageSymbolConfiguration *config = [NSImageSymbolConfiguration configurationWithPointSize:MAX(1,NSHeight(view.bounds))
+                                        weight:[s[@"weight"] boolValue] ? NSFontWeightBold : NSFontWeightRegular];
+            if ([s[@"multicolor"] boolValue]) config = [config configurationByApplyingConfiguration:
+                [NSImageSymbolConfiguration configurationPreferringMulticolor]];
+            image.image = [base imageWithSymbolConfiguration:config];
+            image.contentTintColor = [s[@"multicolor"] boolValue] ? nil : (ink ?: NSColor.labelColor);
+        } else if (self.styles[view.identifier][@"texture"]) {
+            image.image = self.resources[value][@"image"];
         } else image.image = [[NSImage alloc] initWithContentsOfFile:value];
         if (!image.image) return @"cannot load image or symbol";
     } else if ([kind isEqual:@"canvas"]) {
@@ -287,12 +313,15 @@
         NSMenu *menu = [NSMenu new];
         BOOL choice = [kind isEqual:@"choice"];
         NSString *items = self.patches[key][choice ? 1 : 2];
+        menu.autoenablesItems = NO;
+        NSString *disabled = self.styles[key][@"disabledItems"];
         menu.minimumWidth = sender.bounds.size.width;
         for (NSString *label in [items componentsSeparatedByString:@"\n"]) {
             NSMenuItem *item = [menu addItemWithTitle:label action:@selector(menuItem:) keyEquivalent:@""];
             item.target = self;
             item.representedObject = key;
             item.tag = menu.numberOfItems - 1;
+            item.enabled = item.tag >= disabled.length || [disabled characterAtIndex:item.tag] != '1';
             if (choice && item.tag == [self.patches[key][2] integerValue]) item.state = NSControlStateValueOn;
         }
         [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0,sender.bounds.size.height) inView:sender];
@@ -331,6 +360,8 @@
 }
 - (void)controlTextDidChange:(NSNotification *)note {
     NSTextField *field = note.object;
+    if ([(NSTextView *)field.currentEditor hasMarkedText] && self.styles[field.identifier][@"composition"] && ![field isKindOfClass:NSSecureTextField.class])
+        [self send:VUIWake key:field.identifier value:[@"preedit " stringByAppendingString:field.stringValue]];
     if (![(NSTextView *)field.currentEditor hasMarkedText]) {
         NSString *value = [self limited:field.stringValue key:field.identifier];
         if (![value isEqual:field.stringValue]) field.stringValue = value;
@@ -340,6 +371,8 @@
 
 - (void)textDidChange:(NSNotification *)note {
     NSTextView *editor = note.object;
+    if (editor.hasMarkedText && self.styles[editor.identifier][@"composition"])
+        [self send:VUIWake key:editor.identifier value:[@"preedit " stringByAppendingString:editor.string]];
     if (!editor.hasMarkedText) {
         NSString *value = [self limited:editor.string key:editor.identifier];
         if (![value isEqual:editor.string]) editor.string = value;

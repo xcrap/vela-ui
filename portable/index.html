@@ -8,9 +8,11 @@
 *{box-sizing:border-box}
 body{margin:0;color:var(--ink);background:var(--paper);font:14px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 main{position:relative;accent-color:var(--active)}
-[data-kind=segments]{padding:3px;gap:2px;background:var(--hover);border-radius:8px}
-[data-kind=segments] button{border:0;flex:1;padding:0 3px;height:100%;border-radius:6px;min-width:0;background:transparent;color:var(--low);font-size:13px}
-[data-kind=segments] [aria-checked=true]{background:var(--paper);color:var(--active);box-shadow:0 1px 3px #12262624}
+[data-kind=segments].node{gap:0;padding:3px;gap:2px;background:var(--hover);border-radius:8px}
+[data-kind=segments]::before{pointer-events:none;content:"";position:absolute;inset:3px auto 3px 3px;width:calc((100% - 6px)/var(--count));border-radius:6px;transform:translateX(calc(100% * var(--selection)));background:var(--paper);box-shadow:0 1px 3px #12262624}
+@media (prefers-reduced-motion:no-preference){[data-kind=segments]::before{transition:transform 155ms ease-out}}
+[data-kind=segments] button{position:relative;border:0;flex:1;padding:0 3px;height:100%;border-radius:6px;min-width:0;background:transparent;color:var(--low);font-size:13px}
+[data-kind=segments] [aria-checked=true]{color:var(--active)}
 progress.node{appearance:none;display:block;border:none;background:transparent;padding:4px 0}
 progress::-webkit-progress-bar{background:var(--line);border-radius:6px}
 progress::-webkit-progress-value{background:var(--active);border-radius:6px}
@@ -55,5 +57,28 @@ button[aria-haspopup],input[type=search],button[data-key=columns]{border-color:v
 button[aria-haspopup][aria-expanded=true]{border-color:var(--focus)!important;box-shadow:0 0 0 3px #348b7521}
 button[data-key^="edit."]{letter-spacing:-.012em}
 @media(max-width:679px){[data-key="page.title"]{font-size:19px!important}button{padding-inline:9px}input{font-size:16px}}
+textarea{white-space:pre-wrap!important;overflow:auto!important;line-height:1.55}
+textarea[data-plain]{border:none;outline-offset:-2px}
+textarea[data-reading]{border:0;padding:0;opacity:1;font-size:16px;-webkit-text-fill-color:var(--ink)}
+[data-kind=toggle]{justify-content:center}
+[data-kind=toggle] input[type=checkbox]{width:40px;height:24px;border:0;border-radius:20px;background:var(--line);display:block;position:relative;transition:background var(--duration,.16s)}
+[data-kind=toggle][data-compact="1"] input{width:32px;height:20px}
+[data-kind=toggle] input[type=checkbox]:checked{background:#127661}
+[data-kind=toggle] input[type=checkbox]::after{content:'';position:absolute;top:3px;left:3px;height:calc(100% - 6px);width:auto;aspect-ratio:1;border:0;border-radius:50%;background:white;box-shadow:0 1px 3px #0002;transform:none;transition:left var(--duration,.16s)}
+[data-kind=toggle] input[type=checkbox]:checked::after{left:calc(100% - 21px)}
+[data-kind=toggle][data-compact="1"] input[type=checkbox]:checked::after{left:calc(100% - 17px)}
+input[data-thumb]{appearance:none;pointer-events:none;background:transparent;border:none;padding:0;margin:0}
+input[data-thumb]::-webkit-slider-thumb{pointer-events:auto;appearance:none;width:16px;height:16px;background:var(--paper);border:2px solid var(--active);border-radius:50%;cursor:grab;margin-top:-6px}
+input[data-thumb]::-webkit-slider-runnable-track{height:4px}
+input[data-thumb=low]::-webkit-slider-runnable-track{border-radius:3px;background:linear-gradient(to right,var(--line) var(--left),var(--active) var(--left) var(--right),var(--line) var(--right))}
+input[data-thumb]::-moz-range-thumb{pointer-events:auto}
+input[data-thumb]:focus{z-index:1}
+[data-pulse]{animation:pulse 1.4s ease-in-out infinite alternate}
+@keyframes pulse{to{opacity:.42}}
+[data-within]:hover{background-color:var(--within)!important}
+[data-paint3][aria-pressed=true]{color:var(--ink3)!important;background:var(--fill3)!important;border-color:var(--edge3)!important;opacity:var(--opacity3)!important}
+[data-paint0]:hover{color:var(--ink0)!important;background:var(--fill0)!important;border-color:var(--edge0)!important;opacity:var(--opacity0)!important}
+[data-paint1]:active{color:var(--ink1)!important;background:var(--fill1)!important;border-color:var(--edge1)!important;opacity:var(--opacity1)!important}
+[data-paint2]:disabled{color:var(--ink2)!important;background:var(--fill2)!important;border-color:var(--edge2)!important;opacity:var(--opacity2)!important}
 </style></head>
 <body><main></main><div role="status" id="news"></div><script type="module" src="view.js"></script></body></html>

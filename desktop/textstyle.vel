@@ -1,0 +1,32 @@
+import desktop
+import window
+
+enum Direction { Auto, Ltr, Rtl }
+fn typography(mut v: stringVector, pitch: u64, tracking: f64, ligatures: bool, direction: Direction) {
+    desktop.style(mut v, "pitch", text(pitch))
+    desktop.style(mut v, "tracking", text(tracking))
+    desktop.style(mut v, "ligatures", desktop.bit(ligatures))
+    desktop.style(mut v, "bidi", text(u64(direction)))
+}
+// Public: AppKit reports typographic metrics and run positions in points.
+// Editing state and shaped run JSON use the platform's UTF-16 offsets.
+fn metrics(value: string, points: u64, face: string) -> Result {
+    return window.uiService("text.metrics", text(points) + " " + face, value)
+}
+fn runs(key: string) -> Result { return window.uiService("text.runs", key, "") }
+fn editor(key: string) -> Result { return window.uiService("text.editor", key, "") }
+fn trim(value: string, width: u64, size: u64) -> Result {
+    return window.uiService("text.trim", text(size) + " " + text(width), value)
+}
+fn wrap(value: string, width: u64, size: u64) -> Result {
+    return window.uiService("text.wrap", text(size) + " " + text(width), value)
+}
+fn graphemes(value: string, count: u64) -> Result { return window.uiService("text.prefix", text(count), value) }
+fn fit(mut v: stringVector, value: string, size: u64, face: string) -> Result {
+    key = text(size) + " " + face
+    w = window.uiService("text.width", key, value)?
+    rise = window.uiService("text.ascent", key, "")?
+    desktop.font(mut v, size, face)
+    desktop.intrinsic(mut v, desktop.number(w), desktop.number(rise))
+    return success("")
+}

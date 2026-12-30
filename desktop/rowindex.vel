@@ -92,3 +92,20 @@ fn list(mut v: stringVector, key: string, tree: vector, viewport: u64, point: u6
     desktop.spacer(mut v, key + ".above", 0, offset(tree, first))
     return success(desktop.Range(first, stop, extent - offset(tree, stop)))
 }
+// Public: Prepending keeps a document point attached to the original row.
+// Build succeeds before either the row heights or the tree is committed.
+fn prepend(mut rows: vector, mut tree: vector, prefix: vector, top: u64) -> Result<u64> {
+    next = vector()
+    delta = 0
+    for n in prefix {
+        push(mut next, n)
+        delta = delta + n
+    }
+    for h in rows { push(mut next, h) }
+    build(next, mut tree)?
+    clear(mut rows)
+    for h in next { push(mut rows, h) }
+    total = offset(tree, rows.len)
+    if top >= total - delta { return success(total) }
+    return success(top + delta)
+}

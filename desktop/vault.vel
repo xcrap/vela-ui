@@ -1,0 +1,28 @@
+// A separate in-memory store for tests, never connected to the OS.
+fn put(mut accounts: stringVector, name: string, value: string) {
+    for j in 0..(accounts.len / 2) {
+        if accounts[2*j] == name { accounts[2*j+1] = value
+            return }
+    }
+    push(mut accounts, name)
+    push(mut accounts, value)
+}
+fn get(accounts: stringVector, name: string) -> Result {
+    for j in 0..(accounts.len / 2) {
+        if accounts[2*j] == name { return success(accounts[2*j+1]) }
+    }
+    return failure("unknown test account")
+}
+fn forget(mut accounts: stringVector, name: string) -> bool {
+    for j in 0..(accounts.len / 2) {
+        i = 2*j
+        if accounts[i] == name {
+            accounts[i] = accounts[accounts.len-2]
+            accounts[i+1] = accounts[accounts.len-1]
+            pop(mut accounts)
+            pop(mut accounts)
+            return true
+        }
+    }
+    return false
+}

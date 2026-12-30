@@ -1,0 +1,49 @@
+import desktop
+import path
+import window
+
+// Public: Each vertex occupies twelve little-endian bytes. x,y,u,v are
+// unsigned normalized 16-bit values. The last four bytes are RGBA8.
+extern fn uiUpload(key: string, width: u64, height: u64, data: u8[]) -> Result
+fn pair(mut data: u8[], offset: u64, value: u64) {
+    if value > 65535 { fail("vertex coordinate exceeds 16 bits") }
+    data[offset] = value & 255
+    data[offset+1] = value >> 8
+}
+fn vertex(mut data: u8[], index: u64, x: u64, y: u64, u: u64, v: u64, rgba: u64) {
+    if index >= data.len / 12 || rgba > 4294967295 { fail("invalid vertex") }
+    offset = index*12
+    pair(mut data, offset, x)
+    pair(mut data, offset+2, y)
+    pair(mut data, offset+4, u)
+    pair(mut data, offset+6, v)
+    for i in 0..4 { data[offset+8+i] = (rgba >> ((3-i)*8)) & 255 }
+}
+fn mesh(key: string, vertices: u8[]) -> Result {
+    if vertices.len == 0 || vertices.len % 36 != 0 { return failure("expected complete triangles") }
+    return uiUpload(key, 0, 0, vertices)
+}
+// Public: Reuse an image handle to update it. Bytes are unpremultiplied RGBA.
+fn pixels(key: string, width: u64, height: u64, data: u8[]) -> Result {
+    if width == 0 || height == 0 || width > 8192 || height > 8192 || width*height*4 != data.len { return failure("invalid RGBA image") }
+    return uiUpload(key, width, height, data)
+}
+fn release(key: string) -> Result { return window.uiService("resource.release", key, "") }
+fn image(mut v: stringVector, key: string, handle: string, title: string, w: u64, h: u64) {
+    desktop.image(mut v, key, handle, title, w, h)
+    desktop.style(mut v, "texture", handle)
+}
+fn triangles(mut v: stringVector, key: string, label: string, vertices: string, texture: string, height: u64) {
+    path.shader(mut v, key, label, "", height)
+    desktop.style(mut v, "mesh", vertices)
+    if texture != "" { desktop.style(mut v, "texture", texture) }
+}
+// A rejected reload preserves the last working shader and records its error.
+fn reload(key: string, source: string) -> Result { return window.uiService("shader.reload", key, source) }
+fn status(key: string) -> Result { return window.uiService("shader.status", key, "") }
+fn warm(symbols: stringVector) -> Result { return window.uiService("symbols", "", joinText(symbols, "\n")) }
+fn symbol(mut v: stringVector, key: string, name: string, title: string, points: u64, bold: bool, multicolor: bool) {
+    desktop.icon(mut v, key, name, title, points)
+    desktop.style(mut v, "weight", desktop.bit(bold))
+    desktop.style(mut v, "multicolor", desktop.bit(multicolor))
+}

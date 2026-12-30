@@ -8,10 +8,14 @@ typedef NS_ENUM(NSUInteger, VUIAction) {
 };
 
 @interface VUIShader : NSImageView
+@property NSString *diagnostic;
 - (NSString *)render:(NSString *)source;
 @end
 @interface VUIGroup : NSView
 @property NSGradient *gradient;
+@property NSTrackingArea *tracking;
+@property NSColor *highlight, *normal;
+@property BOOL inside;
 @end
 
 @interface VUIHost : NSObject <NSWindowDelegate, NSTextFieldDelegate, NSTextViewDelegate>
@@ -29,6 +33,16 @@ typedef NS_ENUM(NSUInteger, VUIAction) {
 @property NSUInteger updates, mounts, frames;
 @property BOOL hasFocus;
 @property NSView *capture;
+@property (weak) NSView *hovered;
+@property BOOL keyboardFocus;
+@property NSEventModifierFlags modifiers;
+@property NSMutableDictionary *cache, *metrics, *resources, *symbols;
+@property NSMutableArray *timeline;
+@property uint64_t testClock;
+@property NSUInteger changedRoles, createdViews, frameUpdates;
+@property NSInteger motionPolicy, quitPolicy;
+@property NSSize sampleSize;
+@property NSMutableArray *samples;
 @property id displayLink;
 @property NSString *frameKey;
 @property NSPopover *popover;
@@ -44,7 +58,11 @@ typedef NS_ENUM(NSUInteger, VUIAction) {
 @property BOOL started;
 @property BOOL rendering;
 @property BOOL closed;
-@property NSString *snapshot;
+@property NSString *snapshot, *trace, *semantics;
+@property NSMutableDictionary *composition, *sharedFrames;
+@property NSPoint lastPoint;
+@property NSMutableDictionary *deadlines;
+@property uint64_t frameStart;
 @property NSString *inspection;
 @property NSBitmapImageRep *inspectionBitmap;
 @property NSArray *steps;
@@ -56,6 +74,9 @@ extern NSMutableDictionary<NSString *,VUIHost *> *windows;
 void VUIWakePump(void);
 vx_result VUIString(NSString *value);
 @interface VUIHost (Interaction)
+- (void)cancelPointer;
+- (BOOL)routeKey:(NSString *)chord repeated:(BOOL)repeat;
+- (BOOL)canDismiss:(BOOL)escape;
 - (BOOL)allowed:(NSView *)view;
 - (BOOL)route:(NSEvent *)event;
 - (BOOL)shortcut:(NSString *)shortcut;
@@ -77,12 +98,17 @@ vx_result VUIString(NSString *value);
 @end
 
 NSColor *VUIColor(NSString *value);
+@interface VUISlider : NSSlider
+@property NSString *thumb;
+@property double mate;
+@end
 @interface VUICanvas : NSView
 @property NSString *drawing;
 @property NSUInteger dropped;
 @end
 
 @interface VUIText : NSTextField
+@property NSAttributedString *rich;
 @end
 @interface VUIButton : NSButton
 @property NSString *symbol;
@@ -103,3 +129,8 @@ void VUIRemove(NSView *view, NSDictionary *style);
 void VUIEndTerminal(id session);
 vx_result VUITerminalCommand(NSString *op, NSString *key, NSString *value);
 vx_result VUIPlatform(NSString *op, NSString *key, NSString *value);
+
+vx_result VUIExtras(NSString *op, NSString *key, NSString *value);
+vx_result VUIResource(NSString *op, NSString *key, NSString *value);
+vx_result VUITextOperation(NSString *op, NSString *key, NSString *value);
+NSFont *VUIFont(CGFloat size, NSString *face);

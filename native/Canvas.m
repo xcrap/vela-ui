@@ -21,6 +21,25 @@ NSColor *VUIColor(NSString *value) {
 }
 
 @implementation VUIGroup
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if (self.tracking) { [self removeTrackingArea:self.tracking]; self.tracking = nil; }
+    if (!self.highlight) return;
+    self.tracking = [[NSTrackingArea alloc] initWithRect:NSZeroRect
+        options:NSTrackingInVisibleRect|NSTrackingMouseEnteredAndExited|NSTrackingActiveInKeyWindow
+        owner:self userInfo:nil];
+    [self addTrackingArea:self.tracking];
+}
+- (void)mouseEntered:(NSEvent *)event {
+    if (self.highlight) { self.inside = YES; self.layer.backgroundColor = self.highlight.CGColor; }
+}
+- (void)mouseExited:(NSEvent *)event {
+    self.inside = NO;
+    self.layer.backgroundColor = self.normal.CGColor;
+}
+- (BOOL)acceptsFirstResponder {
+    return self.identifier && [((VUIHost *)self.window.delegate).styles[self.identifier][@"click"] boolValue];
+}
 - (BOOL)accessibilityPerformPress {
     VUIHost *owner = (VUIHost *)self.window.delegate;
     if (self.identifier && owner.styles[self.identifier][@"click"] && [owner allowed:self]) {
@@ -45,6 +64,8 @@ NSColor *VUIColor(NSString *value) {
     CGFloat sx = self.bounds.size.width / 1000, sy = self.bounds.size.height / 1000;
     CGContextRef ctx = NSGraphicsContext.currentContext.CGContext;
     CGContextSaveGState(ctx);
+    CGContextSetLineJoin(ctx,kCGLineJoinRound);
+    CGContextSetLineCap(ctx,kCGLineCapRound);
     CGFloat pen = 1.5;
     NSMutableArray *pens = [NSMutableArray new];
     self.dropped = 0;
@@ -61,6 +82,12 @@ NSColor *VUIColor(NSString *value) {
             pen = [pens.lastObject doubleValue];
             [pens removeLastObject];
             CGContextRestoreGState(ctx);
+            continue;
+        }
+        if ([op isEqual:@"stroke"] && a.count == 3 && a[1].integerValue >= 0 && a[1].integerValue <= 2 &&
+            a[2].integerValue >= 0 && a[2].integerValue <= 2) {
+            CGContextSetLineCap(ctx,(CGLineCap)a[1].integerValue);
+            CGContextSetLineJoin(ctx,(CGLineJoin)a[2].integerValue);
             continue;
         }
         if ([op isEqual:@"alpha"] && a.count == 2) {
@@ -80,8 +107,13 @@ NSColor *VUIColor(NSString *value) {
         BOOL fill = NO;
         CGContextBeginPath(ctx);
         CGContextSetLineWidth(ctx,pen);
-        CGContextSetLineJoin(ctx,kCGLineJoinRound);
-        CGContextSetLineCap(ctx,kCGLineCapRound);
+        if ([op isEqual:@"ring"] && a.count == 6) {
+            CGFloat outer = a[4].doubleValue*MIN(sx,sy), inner = a[5].doubleValue*MIN(sx,sy);
+            CGContextAddEllipseInRect(ctx,CGRectMake(x-outer,y-outer,2*outer,2*outer));
+            CGContextAddEllipseInRect(ctx,CGRectMake(x-inner,y-inner,2*inner,2*inner));
+            CGContextEOFillPath(ctx);
+            continue;
+        }
         CGContextMoveToPoint(ctx,x,y);
         if ([op isEqual:@"E"] && a.count == 6) { CGContextFillEllipseInRect(ctx,CGRectMake(x,y,w,h)); continue; }
         if ([op isEqual:@"R"] && a.count == 6) { CGContextFillRect(ctx,CGRectMake(x,y,w,h)); continue; }

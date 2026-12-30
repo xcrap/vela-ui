@@ -31,9 +31,16 @@ fn plan(outputs: stringVector, inputs: stringVector, mut last: vector) -> Result
         input = inputs[i]
         output = outputs[i]
         if output == "" || hasKey(known, output) { return failure("duplicate render output: " + output) }
-        if input != "" {
-            if !hasKey(known, input) { return failure("unavailable texture: " + input) }
-            last[known[input]] = i
+        if contains(output, " ") { return failure("texture names cannot contain spaces") }
+        start = 0
+        for j in 0..(input.len + 1) {
+            if j < input.len && input[j] != ' ' { continue }
+            if j > start {
+                name = slice(input, start, j)?
+                if !hasKey(known, name) { return failure("unavailable texture: " + name) }
+                last[known[name]] = i
+            }
+            start = j + 1
         }
         known[output] = i
         push(mut last, i)
@@ -48,4 +55,16 @@ enum Material { Sidebar, Popover, Hud }
 // Public: Draw this as the first child of a stack, behind its content.
 fn material(mut v: stringVector, key: string, value: Material, height: u64) {
     desktop.node(mut v, "material", key, "", text(u64(value)), 0, height)
+}
+enum Cap { Flat, Round, Square }
+enum Join { Miter, Round, Bevel }
+fn stroke(cap: Cap, corner: Join) -> string { return "stroke " + text(u64(cap)) + " " + text(u64(corner)) + "\n" }
+fn ring(color: string, x: u64, y: u64, outer: u64, inner: u64) -> string {
+    if inner >= outer { fail("expected inner radius below outer radius") }
+    return "ring " + color + " " + text(x) + " " + text(y) + " " + text(outer) + " " + text(inner) + "\n"
+}
+fn fade(commands: string, now: u64, start: u64, duration: u64) -> string {
+    if now < start { return "" }
+    if now - start >= duration { return commands }
+    return layer(alpha(f64(now-start)/f64(duration)) + commands)
 }

@@ -1,0 +1,111 @@
+import desktop
+import controls
+import textstyle
+import animation
+import keyboard
+import kit
+import path
+import notice
+import theme
+import window
+
+fn verifyText() -> Result {
+    line = textstyle.graphemes("é🌊家", 2)?
+    if line != "é🌊" { return failure("grapheme limit") }
+    metric = textstyle.metrics("Vela", 14, "medium")?
+    if !contains(metric, "ascent") { return failure("font metrics") }
+    sample = textstyle.trim("🌊 Vela UI component gallery", 80, 14)?
+    if !contains(sample, "…") { return failure("text trim") }
+    wrapped = textstyle.wrap("Vela UI component gallery", 70, 14)?
+    if !contains(wrapped, "\n") { return failure("text wrap") }
+    runs = textstyle.runs("help")?
+    if !contains(runs, "true") { return failure("missing attachment") }
+    return success("Text checks passed")
+}
+fn main() {
+    window.open("Vela components", 570, 670)?
+    p = theme.light()
+    window.theme(desktop.Theme.Light)
+    sections = dict()
+    controls.setOpen(mut sections, "range", true, true)
+    tabs = stringVector()
+    push(mut tabs, "Publishing")
+    push(mut tabs, "Appearance")
+    items = stringVector()
+    push(mut items, "Review")
+    push(mut items, "Schedule")
+    push(mut items, "Publish")
+    disabled = dict()
+    disabled["1"] = 1
+    menu = controls.Menu(false, items.len, items.len)
+    low = 20
+    high = 80
+    enabled = true
+    tab = 0
+    status = "Draft"
+    while true {
+        v = stringVector()
+        desktop.column(mut v, "root", 14, 24)
+        desktop.background(mut v, p.paper)
+        desktop.radius(mut v, 0)
+        kit.type(mut v, "title", "Editorial settings", 24, "bold", p.ink)
+        keyboard.heading(mut v, "Editorial settings", 1)
+        controls.tabs(mut v, "tab", tabs, tab, controls.Tabs.Underline, p)
+        desktop.scroll(mut v, "content", 14, desktop.grow)
+        if tab == 0 {
+            kit.rich(mut v, "help", 14, 26)
+            kit.atom(mut v, "info.circle", "Information", p.accent)
+            kit.span(mut v, "   Set the review limits for your team.", "medium", p.muted)
+            textstyle.typography(mut v, 20, 0.1, true, textstyle.Direction.Auto)
+            controls.select(mut v, "task", "Choose a task", items, disabled, menu, p)
+            controls.menu(mut v, "menu", "Quick actions", items, disabled, p)
+            if controls.accordion(mut v, "range", "Review limits", sections, p) {
+                kit.range(mut v, "bounds", "Review limits", f64(low), f64(high), 0.0, 100.0, 5.0)
+                kit.type(mut v, "limits", text(low) + " to " + text(high) + " words", 14, "digits", p.muted)
+            }
+            kit.action(mut v, "measure", "Check typography", "doc.text", kit.Style.Outline, p)
+            animation.paint(mut v, animation.State.Hover, p.active, p.wash, p.accent, 1.0)
+        } else {
+            desktop.row(mut v, "toggle.row", 12)
+            kit.type(mut v, "caption", "Show contributor avatars", 14, "medium", p.ink)
+            controls.toggle(mut v, "avatars", "Show contributor avatars", enabled, true, 160)
+            desktop.end(mut v)
+            if enabled { controls.avatar(mut v, "avatar", "CS", "", 48, controls.Shape.Rounded, p) }
+            art = path.stroke(path.Cap.Round, path.Join.Round) + path.ring(p.wash, 500, 500, 450, 320)
+            art = art + path.pen(10.0) + path.arc(p.accent, 500, 500, 385, 0, 200)
+            desktop.canvas(mut v, "chart", "Review progress", path.fade(art, 80, 0, 100), 108)
+            animation.corners(mut v, 14, 14, 2, 2)
+            controls.lines(mut v, "loading", 3, 240, 10, p)
+        }
+        desktop.end(mut v)
+        notice.callout(mut v, "summary", "Activity", status, notice.Tone.Info, p)
+        desktop.end(mut v)
+        e = window.next(v)?
+        if e.action == desktop.Action.Close { break }
+        if e.key == "tab/0" { tab = 0 }
+        if e.key == "tab/1" { tab = 1 }
+        if e.key == "avatars" { enabled = !enabled }
+        if e.key == "range" {
+            open = sections["range"] == 0
+            controls.setOpen(mut sections, "range", open, true)
+        }
+        if e.key == "bounds/low" { low = e.number }
+        if e.key == "bounds/high" { high = e.number }
+        if e.key == "task.trigger" {
+            cmd = "open"
+            if menu.open { cmd = "close" }
+            menu = controls.navigate(menu, items, disabled, cmd, "")
+        }
+        if e.key == "measure" {
+            info = verifyText()
+            if info.ok { status = info.value }
+            else { status = info.error }
+        }
+        for i in 0..items.len {
+            if disabled[text(i)] == 0 && (e.key == "task/" + text(i) || (e.key == "menu" && e.number == i)) {
+                menu = controls.Menu(false, i, i)
+                status = items[i]
+            }
+        }
+    }
+}

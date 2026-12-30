@@ -28,6 +28,7 @@ fn fullscreen() { uiFullscreen() }
 fn quit() { uiQuit() }
 
 extern fn uiPresent()
+extern fn uiResizeSample(key: string, x: u64, y: u64, w: u64, h: u64, content: u64)
 
 // Public: Submit a view independently of wait when presenting several windows.
 fn show(v: stringVector) -> Result {
@@ -37,6 +38,14 @@ fn show(v: stringVector) -> Result {
 }
 
 fn mount(v: stringVector, frames: vector) -> Result {
+    sample = vector()
+    // During AppKit's modal resize loop Vela cannot be re-entered. Sample
+    // both independent axes of this layout to provide live frame slopes.
+    // The queued Resize still rebuilds breakpoints and constrained layouts.
+    if frames[layout.w] < 16000 && frames[layout.h] < 16000 {
+        larger = layout.compute(v, frames[layout.w]+64, frames[layout.h]+64, mut sample)
+        if !larger.ok { clear(mut sample) }
+    }
     uiBegin()
     for i in 0..(v.len / desktop.stride) {
         a = i * desktop.stride
@@ -48,6 +57,9 @@ fn mount(v: stringVector, frames: vector) -> Result {
             frames[b + layout.x], frames[b + layout.y], frames[b + layout.w], frames[b + layout.h],
             frames[b + layout.natural], v[a + desktop.tint], v[a + desktop.fill],
             v[a + desktop.hotkey], v[a + desktop.hint], v[a + desktop.inactive], v[a + desktop.options])?
+        if sample.len == frames.len {
+            uiResizeSample(v[a+desktop.id], sample[b+layout.x], sample[b+layout.y], sample[b+layout.w], sample[b+layout.h], sample[b+layout.natural])
+        }
     }
     uiPresent()
     return success("")

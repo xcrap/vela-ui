@@ -1,0 +1,30 @@
+import desktop
+import kit
+import window
+import wasm
+import theme
+
+fn main() {
+    window.open("Vela counter", 336, 205)?
+    p = theme.light()
+    window.theme(desktop.Theme.Light)
+    v = stringVector()
+    desktop.column(mut v, "root", 14, 22)
+    desktop.background(mut v, p.paper)
+    kit.type(mut v, "count", "Count {value}", 26, "digits", p.ink)
+    wasm.bind(mut v, 0, wasm.Target.Title)
+    kit.slider(mut v, "amount", "Count", 0.0, 0.0, 100.0, 1.0)
+    wasm.event(mut v, 3)
+    wasm.bind(mut v, 2, wasm.Target.Value)
+    desktop.row(mut v, "actions", 8)
+    kit.action(mut v, "add", "Add one", "plus", kit.Style.Solid, p)
+    desktop.shortcut(mut v, "return")
+    wasm.event(mut v, 1)
+    kit.action(mut v, "reset", "Reset", "", kit.Style.Outline, p)
+    desktop.shortcut(mut v, "r")
+    wasm.event(mut v, 2)
+    wasm.bind(mut v, 1, wasm.Target.Disabled)
+    desktop.end(mut v)
+    desktop.end(mut v)
+    window.next(v)?
+}

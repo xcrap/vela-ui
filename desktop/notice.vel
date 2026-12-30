@@ -1,0 +1,134 @@
+import desktop
+import kit
+import theme
+
+enum Tone { Info, Success, Caution, Error }
+fn callout(mut v: stringVector, key: string, title: string, message: string, tone: Tone, p: theme.Palette) {
+    symbol = "info.circle"
+    tint = p.active
+    if tone == Tone.Success { symbol = "checkmark.circle" }
+    if tone == Tone.Caution {
+        symbol = "exclamationmark.triangle"
+        tint = theme.status(p, true, false)
+    }
+    if tone == Tone.Error {
+        symbol = "xmark.circle"
+        tint = theme.danger(p)
+    }
+    desktop.row(mut v, key, 12)
+    desktop.padding(mut v, 14, 12)
+    desktop.background(mut v, p.sidebar)
+    desktop.radius(mut v, 9)
+    desktop.icon(mut v, key + ".tone", symbol, title, 20)
+    desktop.foreground(mut v, tint)
+    desktop.column(mut v, key + ".text", 3, 0)
+    kit.type(mut v, key + ".title", title, 14, "bold", tint)
+    kit.type(mut v, key + ".body", message, 13, "normal", p.ink)
+    desktop.end(mut v)
+    desktop.end(mut v)
+}
+fn empty(mut v: stringVector, key: string, symbol: string, title: string, message: string, action: string, p: theme.Palette) {
+    desktop.column(mut v, key, 8, 24)
+    if symbol != "" {
+        desktop.icon(mut v, key + ".icon", symbol, title, 26)
+        desktop.align(mut v, desktop.Align.Center, desktop.Align.Start)
+        desktop.foreground(mut v, p.muted)
+    }
+    kit.type(mut v, key + ".title", title, 17, "bold", p.ink)
+    desktop.style(mut v, "text", "center")
+    kit.type(mut v, key + ".message", message, 13, "normal", p.muted)
+    desktop.style(mut v, "text", "center")
+    if action != "" {
+        kit.action(mut v, key + ".action", action, "", kit.Style.Outline, p)
+        desktop.size(mut v, 148, 34)
+        desktop.align(mut v, desktop.Align.Center, desktop.Align.Start)
+    }
+    desktop.end(mut v)
+}
+
+// Public: Entries keep an ID, text, action and time remaining. Zero is sticky.
+// tick accepts elapsed milliseconds so pause/resume never loses time.
+const fields = 4
+fn dismiss(mut entries: stringVector, key: string) -> bool {
+    for j in 0..(entries.len / fields) {
+        i = j * fields
+        if entries[i] == key {
+            for k in (i + fields)..entries.len { entries[k - fields] = entries[k] }
+            for n in 0..fields { pop(mut entries) }
+            return true
+        }
+    }
+    return false
+}
+fn enqueue(mut entries: stringVector, key: string, label: string, action: string, duration: u64, capacity: u64) {
+    if capacity == 0 || key == "" { fail("empty notification ID or queue") }
+    dismiss(mut entries, key)
+    while entries.len / fields >= capacity {
+        oldest = entries[0]
+        dismiss(mut entries, oldest)
+    }
+    push(mut entries, key)
+    push(mut entries, label)
+    push(mut entries, action)
+    push(mut entries, text(duration))
+}
+fn tick(mut entries: stringVector, elapsed: u64, paused: bool) -> u64 {
+    if paused { return 0 }
+    removed = 0
+    i = 0
+    while i < entries.len {
+        ms = desktop.number(entries[i + 3])
+        if ms > 0 && elapsed >= ms {
+            key = entries[i]
+            dismiss(mut entries, key)
+            removed = removed + 1
+        } else {
+            if ms > 0 { entries[i + 3] = text(ms - elapsed) }
+            i = i + fields
+        }
+    }
+    return removed
+}
+fn stack(mut v: stringVector, key: string, entries: stringVector, p: theme.Palette) {
+    desktop.column(mut v, key, 8, 10)
+    desktop.size(mut v, 360, 0)
+    desktop.align(mut v, desktop.Align.Center, desktop.Align.End)
+    for i in 0..(entries.len / fields) {
+        n = i * fields
+        kit.toast(mut v, key + "/" + entries[n], entries[n+1], entries[n+2], p)
+    }
+    desktop.end(mut v)
+}
+
+struct Tip {
+    key: string
+    shown: bool
+    elapsed: u64
+    cooldown: u64
+}
+fn tickTip(t: Tip, hovered: string, elapsed: u64, delay: u64, cooldown: u64) -> Tip {
+    next = t
+    if t.key != hovered {
+        if t.shown { next.cooldown = cooldown }
+        next.key = hovered
+        next.shown = false
+        next.elapsed = 0
+    }
+    if hovered != "" {
+        next.elapsed = next.elapsed + elapsed
+        next.shown = next.cooldown > 0 || next.elapsed >= delay
+    }
+    if elapsed >= next.cooldown { next.cooldown = 0 }
+    else { next.cooldown = next.cooldown - elapsed }
+    return next
+}
+fn tooltip(mut v: stringVector, tip: Tip, content: string, width: u64, p: theme.Palette) {
+    if !tip.shown { return }
+    kit.type(mut v, tip.key + ".tip", content, 12, "medium", p.paper)
+    desktop.background(mut v, p.ink)
+    desktop.radius(mut v, 6)
+    desktop.size(mut v, width, 28)
+    desktop.style(mut v, "text", "center")
+    desktop.style(mut v, "pass", "1")
+    desktop.semantics(mut v, "AXHelpTag", content)
+}
