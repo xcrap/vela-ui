@@ -1,4 +1,5 @@
 #import "Host.h"
+#import "Transcript.h"
 #import <util.h>
 #import <signal.h>
 #import <sys/wait.h>
@@ -12,9 +13,8 @@
 @property int master, child;
 @property dispatch_source_t source;
 @property NSMutableData *buffer;
-@property NSMutableString *screen;
-@property NSUInteger escape;
-@property BOOL overwrite;
+@property VUITranscript *transcript;
+@property BOOL offline;
 @property (weak) VUIHost *owner;
 @property NSString *key;
 @end
@@ -40,33 +40,8 @@
 }
 - (void)dealloc { [self shutdown]; }
 - (void)consume:(NSString *)part {
-    for (NSUInteger i=0; i<part.length; i++) {
-        unichar ch = [part characterAtIndex:i];
-        if (self.escape) {
-            if (self.escape == 1) self.escape = ch == '[' ? 2 : ch == ']' ? 3 : 0;
-            else if (self.escape == 2 && ch >= 64 && ch <= 126) {
-                if (ch == 'J') [self.screen setString:@""];
-                self.escape = 0;
-            } else if (self.escape == 3 && (ch == 7 || ch == 27)) self.escape = 0;
-            continue;
-        }
-        if (ch == 27) { self.escape = 1; continue; }
-        if (ch == '\r') { self.overwrite = YES; continue; }
-        if (self.overwrite && ch != '\n') {
-            NSRange end = [self.screen rangeOfString:@"\n" options:NSBackwardsSearch];
-            NSUInteger start = end.location == NSNotFound ? 0 : NSMaxRange(end);
-            [self.screen deleteCharactersInRange:NSMakeRange(start,self.screen.length-start)];
-        }
-        self.overwrite = NO;
-        if (ch == 8 && self.screen.length)
-            [self.screen deleteCharactersInRange:[self.screen rangeOfComposedCharacterSequenceAtIndex:self.screen.length-1]];
-        else if (ch >= 32 || ch == 10 || ch == 9) [self.screen appendFormat:@"%C",ch];
-    }
-    if (self.screen.length > 65536) {
-        NSRange trim = [self.screen rangeOfComposedCharacterSequencesForRange:NSMakeRange(0,self.screen.length-65536)];
-        [self.screen deleteCharactersInRange:trim];
-    }
-    [self.owner send:VUIWake key:self.key value:self.screen.copy];
+    [self.transcript append:part];
+    [self.owner send:VUIWake key:self.key value:self.transcript.value.string.copy];
     VUIWakePump();
 }
 - (void)readable {
@@ -99,6 +74,23 @@ void VUIEndTerminal(id session) { [(VUITerminal *)session shutdown]; }
 vx_result VUITerminalCommand(NSString *op, NSString *key, NSString *value) {
     NSString *name = key;
     VUITerminal *term = host.terminals[name];
+    if ([op isEqual:@"terminal.feed"]) {
+        if (term && !term.offline) return vx_error("expected a transcript key");
+        if (!term) {
+            term = [VUITerminal new];
+            term.offline = YES;
+            term.transcript = [VUITranscript new];
+            host.terminals[key] = term;
+        }
+        [term.transcript append:value];
+        return VUIString(term.transcript.value.string);
+    }
+    if ([op isEqual:@"terminal.links"]) {
+        if (!term) return vx_error("unknown transcript");
+        NSData *data = [NSJSONSerialization dataWithJSONObject:term.transcript.links options:0 error:nil];
+        return vx_ok(data.bytes,data.length);
+    }
+    if (term.offline && ![op isEqual:@"terminal.close"]) return vx_error("no PTY attached");
     if ([op isEqual:@"terminal.start"]) {
         if (term || !value.isAbsolutePath || ![NSFileManager.defaultManager isExecutableFileAtPath:value])
             return vx_error("expected a new session and executable path");
@@ -120,7 +112,7 @@ vx_result VUITerminalCommand(NSString *op, NSString *key, NSString *value) {
         term.key = key;
         term.owner = host;
         term.buffer = [NSMutableData new];
-        term.screen = [NSMutableString new];
+        term.transcript = [VUITranscript new];
         term.source = dispatch_source_create(DISPATCH_SOURCE_TYPE_READ,fd,0,dispatch_get_main_queue());
         __weak VUITerminal *weak = term;
         dispatch_source_set_event_handler(term.source, ^{ [weak readable]; });
@@ -142,4 +134,8 @@ vx_result VUITerminalCommand(NSString *op, NSString *key, NSString *value) {
         if (ioctl(term.master,TIOCSWINSZ,&size)) return vx_error("terminal resize failed");
     } else return vx_error("unknown terminal operation");
     return vx_ok("",0);
+}
+NSAttributedString *VUITerminalContent(NSString *key) {
+    VUITerminal *term = host.terminals[key];
+    return term.transcript.value;
 }

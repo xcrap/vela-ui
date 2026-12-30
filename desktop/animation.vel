@@ -70,3 +70,10 @@ fn paint(mut v: stringVector, state: State, ink: string, fill: string, border: s
     desktop.style(mut v, "paint" + text(u64(state)), ink + " " + fill + " " + border + " " + text(alpha))
 }
 fn hoverWithin(mut v: stringVector, fill: string) { desktop.style(mut v, "within", fill) }
+// Public: A single frame can contain several requests. A pending rebuild
+// always wins over a layout or paint request for the same frame.
+fn request(mut slots: dict, mut words: vector, next: Phase) {
+    if !hasKey(slots, "phase") { begin(mut slots, mut words) }
+    result = phase(pending(slots, words), next)
+    words[slots["phase"]] = u64(result)
+}

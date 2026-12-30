@@ -5,6 +5,7 @@ import stories
 import workspace
 import kit
 import flow
+import controls
 
 fn initial() -> table.Query { return table.Query("", 0, 4, false, 0, 8) }
 
@@ -27,6 +28,9 @@ fn intents(mut bindings: dict) {
     flow.bind(mut bindings, "new", desktop.Action.Click, u64(Intent.New))
     flow.bind(mut bindings, "cmd.new", desktop.Action.Click, u64(Intent.New))
     flow.bind(mut bindings, "commands", desktop.Action.Click, u64(Intent.Commands))
+    flow.bind(mut bindings, "commands", desktop.Action.Key, u64(Intent.Commands))
+    flow.bind(mut bindings, "new", desktop.Action.Key, u64(Intent.New))
+    flow.bind(mut bindings, "settings", desktop.Action.Key, u64(Intent.Preferences))
     flow.bind(mut bindings, "settings", desktop.Action.Click, u64(Intent.Preferences))
     flow.bind(mut bindings, "cmd.settings", desktop.Action.Click, u64(Intent.Preferences))
     flow.bind(mut bindings, "saveView", desktop.Action.Click, u64(Intent.SaveView))
@@ -42,6 +46,9 @@ fn main() {
     window.open("Vela Admin", 1160, 718)?
     window.uiService("minimum", "350", "548")?
     window.bind("f", "find")?
+    window.bind("k", "commands")?
+    window.bind("n", "new")?
+    window.bind(",", "settings")?
     bindings = dict()
     intents(mut bindings)
     rows = stringVector()
@@ -180,7 +187,7 @@ fn main() {
         }
         else if key == "author" { d.author = e.number }
         else if key == "topic" { d.topic = e.number }
-        else if key == "status" { d.status = e.number }
+        else if key == "status" { d.status = controls.selected(e, 3)? }
         else if key == "dark" || key == "compact" || key == "swapped" || contains(key, "col.") {
             if key == "dark" { s.dark = e.number == 1 }
             if key == "compact" { s.compact = e.number == 1 }

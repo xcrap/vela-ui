@@ -118,7 +118,9 @@ import UIKit
             image = "chevron.down"
             config.imagePlacement = .trailing
             b.menu = UIMenu(children: items.enumerated().map { i, label in
-                UIAction(title: label, state: i == current ? .on : .off) { [weak self] _ in
+                let mask = Array(n.style["disabledItems"] ?? "")
+                let disabled = mask.indices.contains(i) && mask[i] == "1"
+                return UIAction(title: label, attributes: disabled ? .disabled : [], state: i == current ? .on : .off) { [weak self] _ in
                     self?.emit(n.kind == "menu" ? 8 : 1, key, String(i))
                 }
             })
@@ -185,6 +187,9 @@ import UIKit
             v.accessibilityIdentifier = n.key
             v.accessibilityLabel = n.style["label"] ?? n.title
             v.accessibilityViewIsModal = n.style["modal"] != nil
+            v.accessibilityLanguage = n.style["locale"]
+            v.accessibilityElementsHidden = n.style["decorative"] != nil
+            if n.style["level"] != nil { v.accessibilityTraits.insert(.header) }
             (v as? UIControl)?.isEnabled = n.disabled.isEmpty
             v.backgroundColor = color(n.fill) ?? .clear
             v.layer.cornerRadius = CGFloat(Double(n.style["radius"] ?? "0") ?? 0)
@@ -199,6 +204,7 @@ import UIKit
                 t.placeholder = n.title
                 if n.kind != "password", t.markedTextRange == nil && t.text != n.value { t.text = n.value }
             case let t as UITextView:
+                t.font = .systemFont(ofSize: n.style["reading"] != nil ? 16 : 14)
                 t.isEditable = n.disabled.isEmpty
                 if t.markedTextRange == nil && t.text != n.value { t.text = n.value }
             case let l as UILabel:
@@ -219,6 +225,8 @@ import UIKit
             let key = effect[1]
             switch effect[0] {
             case "focus": mounted[key]?.becomeFirstResponder()
+            case "scroll": (mounted[key] as? UIScrollView)?.setContentOffset(CGPoint(x:0,y:Int(effect[2]) ?? 0), animated:false)
+            case "axFocus": UIAccessibility.post(notification:.layoutChanged, argument:mounted[key])
             case "announce": UIAccessibility.post(notification:.announcement,argument:effect[2])
             case "cancel": timers.removeValue(forKey:key)?.invalidate()
             case "after":

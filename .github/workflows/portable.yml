@@ -23,6 +23,11 @@ jobs:
           persist-credentials: false
       - name: Run Vela and replay tests
         run: python3 -B packages/vela-ui/tests/desktop.py Portable -v
+      - name: Compile the Android host against the Android SDK
+        working-directory: packages/vela-ui
+        run: |
+          sdk=$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)
+          javac -encoding UTF-8 -cp "$sdk" -d "$RUNNER_TEMP/vela-mobile" mobile/*.java
       - name: Exercise Qt widgets and Vulkan texture composition
         run: |
           sudo apt-get update -qq

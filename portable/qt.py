@@ -286,18 +286,21 @@ class Surface(W.QWidget):
                 widget.setParent(parent)
             self.patch(widget, n)
         modal = self.nodes.get(self.modal)
+        bound = set()
         for n in state['nodes']:
             widget = self.nodes[n['key']]
             if modal and widget != modal and not (modal.isAncestorOf(widget) or widget.isAncestorOf(modal)):
                 widget.setEnabled(False)
             if n['shortcut'] and widget.isEnabled() and isinstance(widget, W.QAbstractButton):
                 chord = {'return':'Return', 'escape':'Escape'}.get(n['shortcut'], 'Ctrl+'+n['shortcut'])
+                bound.add(n['shortcut'])
                 self.shortcut(chord, widget.click)
         if modal:
             self.shortcut('Escape', lambda: self.send(7, self.modal, 'escape'))
         else:
             for chord, key in state['bindings'].items():
-                self.shortcut('Ctrl+'+chord, lambda k=key: self.send(13,k))
+                if chord not in bound:
+                    self.shortcut('Ctrl+'+chord, lambda k=key: self.send(13,k))
         for op, key, value in state['effects']:
             if op == 'focus' and key in self.nodes:
                 self.nodes[key].setFocus()

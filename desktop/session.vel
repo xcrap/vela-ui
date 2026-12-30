@@ -130,3 +130,17 @@ fn scoped(mut commands: stringVector, scope: string, child: stringVector) -> Res
     }
     return success("")
 }
+// Public: One caller-owned cache per fragment. A revision must include
+// every value used by the fragment, including local theme and locale.
+fn remember(mut cache: stringVector, revision: u64, fragment: stringVector) -> Result {
+    if fragment.len % desktop.stride != 0 { return failure("incomplete cached fragment") }
+    clear(mut cache)
+    push(mut cache, text(revision))
+    for item in fragment { push(mut cache, item) }
+    return success("")
+}
+fn reuse(mut tree: stringVector, revision: u64, cache: stringVector) -> bool {
+    if cache.len == 0 || cache[0] != text(revision) || (cache.len-1) % desktop.stride != 0 { return false }
+    for i in 1..cache.len { push(mut tree, cache[i]) }
+    return true
+}

@@ -45,7 +45,9 @@ fn main() {
     status = "Draft"
     while true {
         v = stringVector()
+        desktop.stack(mut v, "app")
         desktop.column(mut v, "root", 14, 24)
+        desktop.size(mut v, 0, desktop.grow)
         desktop.background(mut v, p.paper)
         desktop.radius(mut v, 0)
         kit.type(mut v, "title", "Editorial settings", 24, "bold", p.ink)
@@ -57,7 +59,7 @@ fn main() {
             kit.atom(mut v, "info.circle", "Information", p.accent)
             kit.span(mut v, "   Set the review limits for your team.", "medium", p.muted)
             textstyle.typography(mut v, 20, 0.1, true, textstyle.Direction.Auto)
-            controls.select(mut v, "task", "Choose a task", items, disabled, menu, p)
+            controls.trigger(mut v, "task", "Choose a task", items, menu, p)
             controls.menu(mut v, "menu", "Quick actions", items, disabled, p)
             if controls.accordion(mut v, "range", "Review limits", sections, p) {
                 kit.range(mut v, "bounds", "Review limits", f64(low), f64(high), 0.0, 100.0, 5.0)
@@ -80,6 +82,8 @@ fn main() {
         desktop.end(mut v)
         notice.callout(mut v, "summary", "Activity", status, notice.Tone.Info, p)
         desktop.end(mut v)
+        controls.options(mut v, "task", items, disabled, menu, controls.Placement(24, 201, window.width()-48), p)
+        desktop.end(mut v)
         e = window.next(v)?
         if e.action == desktop.Action.Close { break }
         if e.key == "tab/0" { tab = 0 }
@@ -91,6 +95,14 @@ fn main() {
         }
         if e.key == "bounds/low" { low = e.number }
         if e.key == "bounds/high" { high = e.number }
+        if e.key == "task.menu" {
+            cmd = e.value
+            if cmd == "return" { cmd = "enter" }
+            if e.action == desktop.Action.Dismiss { cmd = "close" }
+            menu = controls.navigate(menu, items, disabled, cmd, "")
+            if menu.open && menu.highlight < items.len { window.focus("task/" + text(menu.highlight)) }
+            if !menu.open && menu.selected < items.len { status = items[menu.selected] }
+        }
         if e.key == "task.trigger" {
             cmd = "open"
             if menu.open { cmd = "close" }

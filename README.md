@@ -18,6 +18,7 @@ On Apple Silicon macOS with Xcode Command Line Tools and Rust, use `ui run` for 
 
 ```sh
 packages/vela-ui/ui run packages/vela-ui/desktop/admin.vel
+packages/vela-ui/ui run packages/vela-ui/desktop/catalog.vel
 packages/vela-ui/ui run packages/vela-ui/desktop/widgets.vel
 packages/vela-ui/ui run packages/vela-ui/desktop/multi.vel
 packages/vela-ui/ui run packages/vela-ui/desktop/gpu.vel
@@ -30,9 +31,12 @@ packages/vela-ui/ui run packages/vela-ui/desktop/list.vel
 | Example | Try it |
 | --- | --- |
 | [Vela Admin](desktop/admin.vel) | Edit stories, sort columns, save a filter and undo a bulk archive. |
+| [Control catalog](desktop/catalog.vel) | Drive the menu with arrow keys, move both range thumbs and check an inline symbol and shaped text. |
+| [Transcript](desktop/console.vel) | Render a recorded ANSI stream without launching a shell. |
+| [WebAssembly](desktop/webcounter.vel) | Export the [counter model](desktop/countmodel.vel) and run it offline after the first page load. |
 | [Components](desktop/widgets.vel) | Try a stepped slider, edit a shared document and drag over a canvas. |
 | [Windows](desktop/multi.vel) | Change shared state from a document and a floating inspector. |
-| [Metal](desktop/gpu.vel) | Switch between two fragment shaders on a Metal-capable Mac. |
+| [Metal](desktop/gpu.vel) | Update a packed triangle, its texture and a fragment shader. Check that a rejected reload preserves the working program. |
 | [Counter](desktop/counter.vel) | Press Return to increment and Command-R to reset. |
 | [Trail Pack](desktop/checklist.vel) | Add an item, press Return, check it, filter the list and switch themes. See [the state updates and drawing](desktop/trip.vel). |
 | [Spring lab](desktop/gallery.vel) | Change the response and damping, then reverse direction with Command-L and Command-R. Write notes in a multiline editor. |
@@ -41,13 +45,24 @@ packages/vela-ui/ui run packages/vela-ui/desktop/list.vel
 
 ### Try Vela Admin
 
-Choose **New story** (⌘N) to edit the title, author, topic and publication status. Search with ⌘F or choose a status. Click a heading to sort. **Save current view** remembers one named search, status and sort order. **Columns** controls visibility and the order of Topic and Author. Open **Commands** (⌘K) and type part of a command, then press Return. **Settings** switches appearance and row density.
+Open **Overview** and pick a story from **Needs review**. Read the article under **Preview**, switch to **Write** and change the publication status. Saving removes a published story from the review queue. Choose **New story** (⌘N) to write a draft. The editor keeps a live word count and saves the title, author, topic, status and body.
+
+Use the Stories view to manage the collection. Search with ⌘F or choose a status. Click a heading to sort. **Save current view** remembers one named search, status and sort order. **Columns** controls visibility and the order of Topic and Author. Open **Commands** (⌘K) and type part of a command, move with ↑ or ↓ and press Return. **Settings** switches appearance and row density.
 
 Check a row, choose **Select all matches**, then uncheck one on another page. Archive the selection and choose **Undo**. The app keeps selection by story ID across pages. Resize the window to see the navigation collapse and bylines move under story titles.
 
 The example starts with local sample data. The Mac app keeps edits and preferences in user defaults. Browser and Qt sessions keep them in memory. There is no remote CMS. See [the application guide](docs/desktop.md) for the architecture, portable hosts, mobile views and platform limits.
 
 ### Your first window
+
+Create a project with an editable counter and the Vela modules next to it. The launcher refuses an existing destination. The copied modules are a snapshot of the installed package.
+
+```sh
+packages/vela-ui/ui new MyWindow
+packages/vela-ui/ui web MyWindow/main.vel
+```
+
+See the [application guide](docs/desktop.md) for the standalone WebAssembly export, Qt graphics backends, mobile launchers and replay tests.
 
 Keep the Vela modules next to your entry file. From the workspace root, copy a starter to a new directory.
 

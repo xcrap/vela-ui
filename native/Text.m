@@ -12,6 +12,25 @@ NSFont *VUIFont(CGFloat size, NSString *face) {
     }
     return [NSFont systemFontOfSize:size weight:weight];
 }
+static NSNumber *cachedWidth(NSString *value, NSFont *font) {
+    NSArray *key = @[font.fontName,@(font.pointSize),value];
+    NSNumber *width = host.metrics[key];
+    if (!width) {
+        width = @(ceil([value sizeWithAttributes:@{NSFontAttributeName:font}].width));
+        if (host.metrics.count >= 512) [host.metrics removeAllObjects];
+        if (value.length < 4096) host.metrics[key] = width;
+    }
+    return width;
+}
+uint64_t vx_ext_uiLabelWidth(const char *role, const char *value, const char *options, uint64_t size) {
+    @autoreleasepool {
+        NSString *kind = @(role);
+        BOOL button = [@[@"action",@"button",@"primary",@"checkbox",@"radio"] containsObject:kind];
+        if (!button && ![@[@"label",@"title",@"caption",@"type"] containsObject:kind]) return 0;
+        NSString *face = VUIOptions(@(options))[@"face"] ?: ([kind isEqual:@"title"] ? @"bold" : @"normal");
+        return cachedWidth(@(value),VUIFont(size,face)).unsignedIntegerValue + (button ? 24 : 2);
+    }
+}
 static NSArray *rect(NSRect r) {
     return @[@(r.origin.x),@(r.origin.y),@(r.size.width),@(r.size.height)];
 }
@@ -103,13 +122,7 @@ vx_result VUITextOperation(NSString *op, NSString *key, NSString *value) {
     }
     if ([op isEqual:@"text.ascent"]) return VUIString(@(ceil(font.ascender)).stringValue);
     if (![@[@"text.width",@"measure",@"text.metrics"] containsObject:op]) return vx_error("unknown text operation");
-    NSArray *idKey = @[font.fontName,@(font.pointSize),value];
-    NSNumber *width = host.metrics[idKey];
-    if (!width) {
-        width = @(ceil([value sizeWithAttributes:attrs].width));
-        if (host.metrics.count >= 512) [host.metrics removeAllObjects];
-        if (value.length < 4096) host.metrics[idKey] = width;
-    }
+    NSNumber *width = cachedWidth(value,font);
     if (![op isEqual:@"text.metrics"]) return VUIString(width.stringValue);
     return encode(@{@"width":width,@"ascent":@(font.ascender),@"descent":@(-font.descender),
                     @"leading":@(font.leading),@"capHeight":@(font.capHeight),@"xHeight":@(font.xHeight)});

@@ -65,7 +65,7 @@ class Native(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
         cls.folder = Path(tmp.name)
-        for app in ("counter", "checklist", "gallery", "list", "admin", "widgets", "gpu", "multi", "sections", "catalog"):
+        for app in ("counter", "checklist", "gallery", "list", "admin", "widgets", "gpu", "multi", "sections", "catalog", "console"):
             run(UI, "build", DESKTOP / (app + ".vel"), "-o", cls.folder / app)
 
     def replay(self, app, steps, error=None):
@@ -205,6 +205,15 @@ class Native(unittest.TestCase):
         self.assertNotIn("stories", nodes)
         self.replay("admin", [{"advance":-1}], "invalid time step")
 
+    def test_compact_commands(self):
+        self.assertTrue(self.replay("admin", [{"shortcut":"f"}])["search"]["focused"])
+        tree = self.replay("admin", [{"width":375,"height":700}, {"shortcut":"k"},
+                                     {"chord":"up"}, {"key":"command","value":"","submit":True}])
+        self.assertIn("stats.1", tree)
+        self.assertNotIn("command", tree)
+        expired = self.replay("admin", [{"key":"edit.0"}, {"key":"confirm"}, {"advance":7001}])
+        self.assertNotIn("notice", expired)
+
     def test_commands_and_validation(self):
         tree = self.replay("admin", [{"shortcut": "k"}, {"key": "command", "value": "over", "submit": True}])
         self.assertIn("stats.1", tree)
@@ -263,6 +272,16 @@ class Native(unittest.TestCase):
             self.assertNotIn("review.1", changed)
             self.assertIn("stats.1", changed)
 
+    def test_transcript(self):
+        def chunk(value):
+            return {"key":"demo.input","value":value,"submit":True}
+        tree = self.replay("console", [chunk("\x1b[3"), chunk("2mVela\x1b[0m\n12%\r90%\n"),
+                                    chunk("\x1b]8;;https://example.org\x07Help\x1b]8;;\x07")])
+        self.assertEqual(tree["demo.output"]["value"], "Vela\n90%\nHelp")
+        self.assertEqual(json.loads(tree["links"]["value"])[0]["url"], "https://example.org")
+        tree = self.replay("console", [chunk("🌊ABC\b\b\x1b[K")])
+        self.assertEqual(tree["demo.output"]["value"], "🌊A")
+
     def test_catalog(self):
         tree = self.replay("catalog", [{"key":"measure"}, {"key":"bounds/low","value":"98"}])
         self.assertEqual(tree["summary.body"]["value"], "Text checks passed")
@@ -271,6 +290,9 @@ class Native(unittest.TestCase):
         self.replay("catalog", [{"key":"menu","value":"1"}], "disabled menu item")
         tree = self.replay("catalog", [{"key":"task.trigger"}, {"key":"task/2"}])
         self.assertEqual(tree["summary.body"]["value"], "Publish")
+        tree = self.replay("catalog", [{"key":"task.trigger"}, {"chord":"down"}, {"chord":"return"}])
+        self.assertEqual(tree["task.trigger"]["label"], "Publish")
+        self.assertNotIn("task.menu", tree)
         tree = self.replay("catalog", [{"key":"tab/1"}])
         self.assertEqual(tree["chart"]["dropped"], 0)
 

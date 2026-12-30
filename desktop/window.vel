@@ -11,7 +11,8 @@ extern fn uiFocus(key: string)
 extern fn uiAfter(key: string, milliseconds: u64)
 extern fn uiFullscreen()
 extern fn uiQuit()
-extern fn uiBegin()
+extern fn uiBegin(reuse: u64)
+extern fn uiLabelWidth(role: string, value: string, options: string, size: u64) -> u64
 extern fn uiMount(kind: string, key: string, parent: string, label: string, value: string, x: u64, y: u64, w: u64, h: u64, content: u64, tint: string, fill: string, shortcut: string, tip: string, disabled: string, options: string) -> Result
 extern fn uiWait() -> Result<u64>
 extern fn uiKey() -> Result
@@ -31,22 +32,51 @@ extern fn uiPresent()
 extern fn uiResizeSample(key: string, x: u64, y: u64, w: u64, h: u64, content: u64)
 
 // Public: Submit a view independently of wait when presenting several windows.
+fn intrinsic(v: stringVector) -> bool {
+    if v.len % desktop.stride != 0 { return false }
+    for i in 0..(v.len / desktop.stride) {
+        a = i * desktop.stride
+        if v[a+desktop.fit] != "" || v[a+desktop.trackKind] == "2" { return true }
+    }
+    return false
+}
+fn measured(v: stringVector) -> Result {
+    copy = stringVector()
+    for item in v { push(mut copy, item) }
+    for i in 0..(v.len / desktop.stride) {
+        a = i * desktop.stride
+        kind = v[a]
+        if v[a+desktop.measureWidth] != "" || desktop.group(kind) || kind == "end" { continue }
+        size = desktop.number(v[a+desktop.fontSize])
+        if kind == "title" { size = desktop.number(v[a+desktop.data]) }
+        if size == 0 { size = 14 }
+        w = uiLabelWidth(kind, v[a+desktop.name], v[a+desktop.options], size)
+        if w > 0 { copy[a+desktop.measureWidth] = text(w) }
+    }
+    frames = vector()
+    layout.compute(copy, width(), height(), mut frames)?
+    return mount(copy, frames)
+}
 fn show(v: stringVector) -> Result {
+    if intrinsic(v) { return measured(v) }
     frames = vector()
     layout.compute(v, width(), height(), mut frames)?
     return mount(v, frames)
 }
 
-fn mount(v: stringVector, frames: vector) -> Result {
+fn mount(v: stringVector, frames: vector) -> Result { return present(v, frames, false) }
+fn present(v: stringVector, frames: vector, reuse: bool) -> Result {
     sample = vector()
     // During AppKit's modal resize loop Vela cannot be re-entered. Sample
     // both independent axes of this layout to provide live frame slopes.
     // The queued Resize still rebuilds breakpoints and constrained layouts.
-    if frames[layout.w] < 16000 && frames[layout.h] < 16000 {
+    if !reuse && frames[layout.w] < 16000 && frames[layout.h] < 16000 {
         larger = layout.compute(v, frames[layout.w]+64, frames[layout.h]+64, mut sample)
         if !larger.ok { clear(mut sample) }
     }
-    uiBegin()
+    flag = 0
+    if reuse { flag = 1 }
+    uiBegin(flag)
     for i in 0..(v.len / desktop.stride) {
         a = i * desktop.stride
         b = i * layout.stride
@@ -68,8 +98,15 @@ fn mount(v: stringVector, frames: vector) -> Result {
 // Public: Keep the previous description and frames in caller-owned buffers.
 // Use a separate pair for each window. Layout reuse still submits changed text.
 fn nextCached(v: stringVector, mut previous: stringVector, mut frames: vector) -> Result<desktop.Event> {
-    layout.cached(v, width(), height(), mut previous, mut frames)?
-    mount(v, frames)?
+    if intrinsic(v) {
+        clear(mut previous)
+        measured(v)?
+    } else if layout.reusable(v, width(), height(), previous, frames) {
+        present(v, frames, true)?
+    } else {
+        layout.cached(v, width(), height(), mut previous, mut frames)?
+        mount(v, frames)?
+    }
     return wait()
 }
 

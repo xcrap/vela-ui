@@ -10,28 +10,38 @@
 4. Handle the returned event. [Flow](../desktop/flow.vel) maps an action and key to an application enum and retains the original event for its value. Use `issue` and `accept` to discard stale or duplicate replies. Queue effects with `flow.queue` and apply them with `services.perform` after updating state.
 5. The next frame reflects the change. Break the loop on `Close`. For [several windows](../desktop/multi.vel), create a document, panel or HUD using `window.create`, select each by name and call `window.show`. Then call `window.wait` once. `window.current` identifies the source.
 
+For a subtree with local keys, call [session.attach](../desktop/session.vel) with a scope and a fragment. It assigns positional keys to unnamed siblings, rejects duplicate names within a parent and closes open groups at the fragment boundary. Use explicit keys for reorderable items. Cache stable fragments with `remember` and `reuse`. Include all inputs that can affect the fragment in the revision.
+
+Use one dictionary per window for `session.commit` on each frame. `request` captures the current mount and a single-use ticket. `complete` rejects a response after a remount or a newer request. For custom routing, bind a path, action, route, application enum tag and payload kind. `dispatch` walks from target to root until a binding consumes or emits. Vela checks the application enum when you convert the numeric tag. `session.scoped` prefixes a child queue before dispatch.
+
 ## Controls and layout
 
 | Task | Where to start |
 | --- | --- |
 | Style a view | Pass a [palette and density](../desktop/theme.vel) to [kit](../desktop/kit.vel). Use `action`, `iconButton`, `nav`, `type`, `avatar`, `badge`, `keycap`, `rule` and `card`. A symbol-only button still needs a label. |
-| Collect input | Use `mixed`, `radios`, `tabs`, `dropdown`, `search`, `password`, `input` or `slider`. A range has two separately focusable sliders. Read fractional values from `event.value`. |
-| Present feedback | Use `notice`, `meter`, `skeleton`, `counter` and `toast`. The app decides when to dismiss a toast, whether to queue another and how to undo an operation. |
-| Open a panel | Put `kit.overlay` last in a stack. Choose a centered dialog or a trailing drawer. Finish with `kit.finishOverlay`. Escape and outside clicks send `Dismiss`. The native and browser hosts restrict focus to the open panel. |
-| Place children | Use `desktop.size`, `bounds`, `weight`, `align`, `padding`, `edges` and `rtl`. Horizontal weights share available width in rows and grids. `services.measureLabel` can size a label using AppKit text metrics. |
+| Collect input | Use `mixed`, `radios`, `tabs`, `dropdown`, `search`, `password`, `input` or `slider`. A range has two separately focusable thumbs on one track. The [catalog](../desktop/catalog.vel) demonstrates dropdowns with application-owned state, disabled choices, prefix matching, underlined tabs and accordion state. Read fractional values from `event.value`. |
+| Present feedback | Use `notice`, `meter`, `skeleton`, `counter` and `toast`. [Notice](../desktop/notice.vel) manages bounded stacks, pause, expiry and sticky items. Call `tick` with elapsed milliseconds and the paused flag. Use `tickTip` for delayed tooltips. |
+| Open a panel | Put `kit.overlay` last in a stack. Use [controls.drawer](../desktop/controls.vel) to choose any edge and specify dismissal by Escape, outside click, either or neither. Finish with `kit.finishOverlay`. Escape and outside clicks send `Dismiss`. The native and browser hosts restrict focus to the open panel. |
+| Place children | Use `desktop.size`, `bounds`, `weight`, `align`, `padding`, `edges` and `rtl`. Horizontal weights share available width in rows and grids. Use `desktop.track` on the first grid row for fixed, content and fractional columns. `baseline` and `distribute` align row children. The Mac host measures hugging labels. Supply explicit `intrinsic` widths to match portable geometry. |
 | Build a table | [Table](../desktop/table.vel) sorts row IDs stably, clamps empty and final pages, moves columns and renders headings and a pager. Selection stores inclusions or exclusions. Reset it on query changes and retain it across pages. Keep the header outside the scrolling body. |
 | Virtualize rows | `desktop.list` takes fixed heights. Use `desktop.heights` and `variableList` for static offsets, or [rowindex](../desktop/rowindex.vel) for frequent updates. Its Fenwick tree supports logarithmic lookup and resizing. `resize` returns the corrected scroll offset. `section` takes sorted section starts and returns the pinned heading index. See [sections](../desktop/sections.vel). |
 | Share an editor document | [Document](../desktop/document.vel) computes a splice between two revisions, rejects stale edits and invalid UTF-8 boundaries and remaps a selection. Use `kit.rich` and `kit.span` for styled read-only text. AppKit selection services use UTF-16 offsets. |
 | Draw and animate | [Path](../desktop/path.vel) adds curves, arcs, clipping, alpha, gradients, shadows and background materials. [Motion](../desktop/motion.vel) provides springs, easing, named tracks, handoff and a clock with pause and single stepping. Call `desktop.animate` on keyed nodes for native position, resize and appearance transitions. Respect reduced motion. |
 | Handle input | `desktop.clickable` activates a row or card. Add a meaningful `semantics` label. `desktop.pointer` opts into pointer input. AppKit routes drag, hover, scroll wheel, key and focus events. See [the component example](../desktop/widgets.vel). |
 
+The [text layout API](../desktop/textstyle.vel) sets pitch, tracking, ligatures and writing direction. Use `kit.atom` in rich text for inline symbols. AppKit exposes positioned runs, font metrics, grapheme trimming, wrapping, editor selection and cursor bounds. Native ranges use UTF-16. [Text edit](../desktop/textedit.vel) stores UTF-8 byte positions. Pass separate stacks to `commit` and `restore`. Swap the stacks to redo. Preedit text stays separate until commit.
+
+Use [keyboard](../desktop/keyboard.vel) for focus-specific chords, repeat and propagation flags, button masks, scroll elasticity, fade, accessibility metadata and opt-in preedit events. [Animation](../desktop/animation.vel) samples named properties with full, reduced or instant motion. Call `begin` once per tick, then `sample` or `resize`. Check `pending` to decide if the next frame needs paint, layout or a rebuild. A shared tag can carry geometry between different node keys. During AppKit resize tracking the adapter applies slopes sampled from a second layout. A normal resize event recomputes constraints and breakpoints.
+
 ## Native services
 
 [Services](../desktop/services.vel) wraps AppKit file panels, menus, alerts, popovers, clipboard, screen geometry, focus, selection, editing history, external wakeups and window policy. File selection and alerts return events. Use `window.after` for a single timer, `window.frame` for repeated updates and `window.cancel` to stop them. Prefer `window.announce` for transient feedback that should reach a screen reader.
 
-A bundled application can request notifications or use its own Keychain records. Keep user defaults for ordinary preferences. The [terminal module](../desktop/terminal.vel) starts a trusted absolute executable only on an explicit request. It exposes a local pseudo-terminal, line input, resizing and bounded output. It does not interpret terminal graphics or implement a full VT emulator.
+[Platform](../desktop/platform.vel) adds display selection, window tabs, toolbar and quit policies, nested menu entries, configurable shortcuts, file and PNG clipboard operations, accessibility focus and popover placement. Treat the sharing preference as a host request. It cannot guarantee that content will be excluded from a recording. [Display](../desktop/display.vel) chooses a screen by visible overlap, including negative origins. Use [vault](../desktop/vault.vel) for isolated in-memory tests.
 
-The [Metal example](../desktop/gpu.vel) compiles an app-supplied fragment function named `paint` on a full-screen triangle. A changed source or surface size triggers a new draw. The host reads the texture back for display and capture. `path.plan` validates ordered passes with one input per pass and computes last use. The application remains responsible for scheduling its renderer.
+A bundled application can request notifications or use its own Keychain records. Keep user defaults for ordinary preferences. The [terminal module](../desktop/terminal.vel) starts a trusted absolute executable only on an explicit request. It supplies a local pseudo-terminal, line input and resize commands. [Transcript](../desktop/console.vel) exercises a separate path that accepts recorded chunks. It retains up to 65,536 UTF-16 units with ANSI color, weight, underline, horizontal cursor movement, line clearing and inert HTTP and HTTPS link ranges. Full VT screens, remote sessions and Kitty graphics remain outside this adapter.
+
+The [Metal example](../desktop/gpu.vel) compiles an app-supplied fragment function named `paint` on a full-screen triangle. A changed source or surface size triggers a new draw. The host reads the texture back for display and capture. [Surface](../desktop/surface.vel) accepts triangles with 12 bytes per vertex. Pack x, y, u and v as four unsigned little-endian 16-bit values normalized to 0–65535 and append RGBA8. Upload RGBA8 images with `pixels`, replace by handle and explicitly `release`. A failed shader reload leaves the last working shader intact. Inspect `status` for diagnostics. `path.plan` accepts space-separated dependencies per pass and computes the last use of each previously produced texture.
 
 ## Portable hosts
 
@@ -51,13 +61,27 @@ For Windows, the experimental split configuration runs the Qt view on Windows an
 py packages/vela-ui/portable/qt.py wsl.exe /home/me/vela/packages/vela-ui/ui pipe /home/me/vela/packages/vela-ui/desktop/admin.vel
 ```
 
-The [UIKit](../mobile/VelaSurface.swift) and [Android](../mobile/VelaSurface.java) embedding views accept frames through `present` on the UI thread. Supply a transport in the containing application. Forward `onEvent` or `Events.event` to the process and present the next complete frame. These sources require a containing mobile project and a running Vela host.
+For an optional Qt GPU compositor, set `VELA_QT_GPU` to `Metal`, `Vulkan` or `Direct3D12` on a compatible system with recent PySide6 Essentials. The canvas rasterizes its paths with QPainter and uploads the result to a Qt graphics texture. The default widget path works offscreen.
+
+[Mobile launchers](../mobile/README.md) connect UIKit or Android views to a dedicated local session. Both controllers serialize events and use the frame version to recover from out-of-date replies.
 
 Portable hosts support a single surface. The shared set covers the admin example, including inputs, buttons, list views and layout. Each renderer supplies its own controls. AppKit-specific services, the Metal renderer and multiple native windows require the Mac launcher. Check `services.capabilities()` before using optional services.
 
+## Standalone WebAssembly
+
+Run the following commands at the workspace root and open [the local counter](http://127.0.0.1:8082/). The directory is self-contained after export. Once the browser loads it, buttons, keyboard controls and the slider work offline.
+
+```sh
+mkdir -p .build
+packages/vela-ui/ui wasm packages/vela-ui/desktop/webcounter.vel --model packages/vela-ui/desktop/countmodel.vel -o .build/vela-counter
+python3 -m http.server 8082 --bind 127.0.0.1 --directory .build/vela-counter
+```
+
+The exporter captures one Vela layout. Add `wasm.event` and `wasm.bind` to route IDs and bind text, values, availability or geometry. Export `start()`, `update(state, action, target, value)` and `read(state, slot)` with u64 parameters and results. The browser keeps strings, passes numeric values or text lengths, and packs width and height in the high and low 32 bits for resize. The [current Vela target](https://github.com/xcrap/vela/blob/main/docs/wasm.md) supports scalar functions. The full admin application uses `ui web` and a running Vela process.
+
 ## Replay and inspection
 
-Native snapshot replay activates real controls. Put `--snapshot` first. The inspection tree includes layout, visibility, labels, accessibility roles, focus, text widths, colors and dropped drawing commands.
+Native snapshot replay activates real controls. Add `--trace frames.json --semantics nodes.json` after the snapshot arguments for per-frame records and the final accessibility projection. Try `{"focus":"command"}`, `{"chord":"up"}`, `{"advance":7001}` or the two composition steps `{"key":"title","preedit":"あ"}` and `{"key":"title","commit":"日本"}`. The commit supplies the full replacement field value. Treat captures as application data. The trace reports view creations and semantic changes, without measuring general heap allocations. Put `--snapshot` first. The inspection tree includes layout, visibility, labels, accessibility roles, focus, text widths, colors and dropped drawing commands.
 
 ```sh
 mkdir -p .build

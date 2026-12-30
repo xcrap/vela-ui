@@ -19,6 +19,7 @@ const paths = {
   'bookmark.fill':'M6 21V5q0-2 2-2h8q2 0 2 2v16l-6-4z',
   command:'M9 9H6a3 3 0 1 1 3-3v12a3 3 0 1 1-3-3h12a3 3 0 1 1-3 3V6a3 3 0 1 1 3 3z',
   gearshape:'M9.5 4 10 2h4l.5 2 2 1.2 2.2-.5 2 3.4-1.5 1.8v4.2l1.5 1.8-2 3.4-2.2-.5-2 1.2-.5 2h-4l-.5-2-2-1.2-2.2.5-2-3.4 1.5-1.8V10L3.3 8l2-3.4 2.2.5ZM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z',
+  checkmark:'m5 12 4.5 4.5L19 7',
   check:'m5 12 4.5 4.5L19 7', filter:'M3 7h9m4 0h5M3 17h4m4 0h10M12 5v4m-5 6v4',
   'line.3.horizontal':'M3 6h18M3 12h18M3 18h18',
   'arrow.up.arrow.down':'M8 20V4m-4 4 4-4 4 4m4-4v16m-4-4 4 4 4-4',
@@ -39,8 +40,12 @@ export function action(el,n) {
   const caption=document.createElement('span')
   caption.textContent=n.title
   el.replaceChildren()
-  if(n.value)el.append(icon(n.value))
+  if(n.value&&!n.style.trailing)el.append(icon(n.value))
   if(n.style.text!=='hidden')el.append(caption)
+  if(n.style.trailing){
+    el.style.justifyContent='space-between'
+    el.append(icon(n.value,14))
+  }
   if(n.style.sort)el.append(icon(n.style.sort,14))
 }
 

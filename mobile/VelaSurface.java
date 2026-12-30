@@ -217,6 +217,10 @@ public final class VelaSurface extends FrameLayout {
                 JSONArray effect=effects.getJSONArray(i);
                 String op=effect.getString(0), key=effect.getString(1);
                 if (op.equals("focus") && views.containsKey(key)) views.get(key).requestFocus();
+                if (op.equals("scroll") && views.get(key) instanceof ScrollView)
+                    views.get(key).scrollTo(0,px(effect.optInt(2)));
+                if (op.equals("axFocus") && views.containsKey(key))
+                    views.get(key).sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED);
                 if (op.equals("announce")) announceForAccessibility(effect.getString(2));
                 if (op.equals("cancel") || op.equals("after")) {
                     if (timers.containsKey(key)) removeCallbacks(timers.remove(key));

@@ -66,7 +66,7 @@ NSDictionary *VUIOptions(NSString *options) {
                             NSParagraphStyleAttributeName:para};
     NSSize size = [self.title sizeWithAttributes:attrs];
     NSString *role = ((VUIHost *)self.window.delegate).kinds[self.identifier];
-    BOOL trailing = [role isEqual:@"menu"] || [role isEqual:@"choice"];
+    BOOL trailing = [role isEqual:@"menu"] || [role isEqual:@"choice"] || [s[@"trailing"] boolValue];
     CGFloat step = symbol && !iconOnly && !trailing ? 24 : 0;
     CGFloat x = left ? ([((VUIHost *)self.window.delegate).styles[self.identifier][@"flush"] boolValue] ? 1 : 11) : MAX(3, floor((b.size.width - size.width - step) / 2));
     if (symbol) {

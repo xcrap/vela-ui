@@ -1,0 +1,27 @@
+import desktop
+import terminal
+import window
+
+fn main() {
+    window.open("Transcript", 580, 340)?
+    output = "Paste a transcript below and press Return."
+    draft = ""
+    links = "[]"
+    while true {
+        v = stringVector()
+        desktop.column(mut v, "root", 10, 12)
+        terminal.pane(mut v, "demo", output, draft, desktop.grow)
+        desktop.label(mut v, "links", links)
+        desktop.end(mut v)
+        e = window.next(v)?
+        if e.action == desktop.Action.Close { break }
+        if e.key == "demo.input" {
+            draft = e.value
+            if e.action == desktop.Action.Submit {
+                output = terminal.feed("demo", draft)?
+                links = terminal.links("demo")?
+                draft = ""
+            }
+        }
+    }
+}

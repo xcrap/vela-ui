@@ -16,8 +16,12 @@ fn pane(mut v: stringVector, key: string, output: string, input: string, height:
     desktop.background(mut v, "151B20")
     desktop.editor(mut v, key + ".output", "Terminal output", output, desktop.grow)
     desktop.disabled(mut v, true)
-    desktop.style(mut v, "terminal", "1")
+    desktop.style(mut v, "terminal", key)
     desktop.field(mut v, key + ".input", "Input", input)
     desktop.font(mut v, 13, "mono")
     desktop.end(mut v)
 }
+// Public: Feed recorded ANSI chunks without starting an executable. Links
+// are returned as inert HTTP(S) ranges. Offsets are measured in UTF-16.
+fn feed(key: string, chunk: string) -> Result { return window.uiService("terminal.feed", key, chunk) }
+fn links(key: string) -> Result { return window.uiService("terminal.links", key, "") }

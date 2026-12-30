@@ -127,6 +127,7 @@ void VUIRemove(NSView *view, NSDictionary *style);
 @end
 
 void VUIEndTerminal(id session);
+NSAttributedString *VUITerminalContent(NSString *key);
 vx_result VUITerminalCommand(NSString *op, NSString *key, NSString *value);
 vx_result VUIPlatform(NSString *op, NSString *key, NSString *value);
 

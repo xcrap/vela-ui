@@ -172,10 +172,10 @@ void vx_ext_uiFullscreen(void) {
     @autoreleasepool { if (!host.snapshot) [host.window toggleFullScreen:nil]; }
 }
 void vx_ext_uiQuit(void) { @autoreleasepool { [host.window close]; host.closed = YES; } }
-void vx_ext_uiBegin(void) {
+void vx_ext_uiBegin(uint64_t reuse) {
     host.rendering = YES;
     host.sampleSize = host.window.contentView.bounds.size;
-    [host.samples removeAllObjects];
+    if (!reuse) [host.samples removeAllObjects];
     host.sharedFrames = [NSMutableDictionary new];
     for (NSString *key in host.views) {
         NSString *tag = host.styles[key][@"shared"];

@@ -89,7 +89,13 @@
     if ([@[@"field",@"search",@"password"] containsObject:kind]) {
         NSTextField *field = [kind isEqual:@"search"] ? [NSSearchField new] :
                              [kind isEqual:@"password"] ? [NSSecureTextField new] : [NSTextField textFieldWithString:@""];
-        if ([kind isEqual:@"search"]) field.cell = [[VUISearchCell alloc] initTextCell:@""];
+        if ([kind isEqual:@"search"]) {
+            field.cell = [[VUISearchCell alloc] initTextCell:@""];
+            field.editable = YES;
+            field.selectable = YES;
+            field.cell.usesSingleLineMode = YES;
+            field.cell.scrollable = YES;
+        }
         field.bezelStyle = NSTextFieldRoundedBezel;
         field.delegate = self;
         field.target = self;
@@ -209,7 +215,16 @@
             text.textColor = VUIColor(@"E8F7F1");
         }
         [text setAccessibilityLabel:label];
-        if (!text.hasMarkedText && ![text.string isEqual:value]) {
+        NSString *sessionKey = self.styles[view.identifier][@"terminal"];
+        NSAttributedString *content = sessionKey ? VUITerminalContent(sessionKey) : nil;
+        if (content && [value isEqual:content.string]) {
+            if (![text.textStorage isEqualToAttributedString:content]) {
+                NSRange selected = text.selectedRange;
+                [text.textStorage setAttributedString:content];
+                if (selected.length && NSMaxRange(selected) <= content.length) text.selectedRange = selected;
+                else [text scrollRangeToVisible:NSMakeRange(content.length,0)];
+            }
+        } else if (!text.hasMarkedText && ![text.string isEqual:value]) {
             NSRange old = text.selectedRange;
             text.string = value;
             text.selectedRange = NSMakeRange(MIN(old.location,value.length),0);

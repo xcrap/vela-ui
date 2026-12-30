@@ -25,6 +25,10 @@ fn mounts() -> Result {
     desktop.label(mut child, "name", "Duplicate")
     bad = session.attach(mut tree, "extra", child)
     if bad.ok || tree.len != desktop.stride*8 { fail("invalid mount changed tree") }
+    cache = stringVector()
+    copy = stringVector()
+    session.remember(mut cache, 1, tree)?
+    if session.reuse(mut copy, 2, cache) || !session.reuse(mut copy, 1, cache) || copy.len != tree.len { fail("revision cache") }
     registry = dict()
     session.commit(mut registry, tree)
     key = "left/#0/name"

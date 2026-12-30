@@ -10,8 +10,16 @@
 }
 - (NSString *)focused {
     NSResponder *r = self.window.firstResponder;
-    if ([r isKindOfClass:NSTextView.class] && [(NSTextView *)r isFieldEditor])
-        r = (NSResponder *)[(NSTextView *)r delegate];
+    if ([r isKindOfClass:NSTextView.class] && [(NSTextView *)r isFieldEditor]) {
+        NSView *candidate = (NSView *)[(NSTextView *)r delegate];
+        if ([candidate isKindOfClass:NSView.class] && candidate.identifier && self.views[candidate.identifier] == candidate)
+            return candidate.identifier;
+        // NSSearchField can use an internal editor delegate.
+        for (NSString *key in self.views) {
+            NSView *field = self.views[key];
+            if ([field isKindOfClass:NSTextField.class] && [(NSTextField *)field currentEditor] == r) return key;
+        }
+    }
     return [r isKindOfClass:NSView.class] ? ((NSView *)r).identifier ?: @"" : @"";
 }
 - (void)resolveModal:(NSString *)key {
@@ -48,7 +56,14 @@
         else for (NSView *child in v.subviews.reverseObjectEnumerator) [queue addObject:child];
     }
     if (!choices.count) return;
-    NSUInteger i = [choices indexOfObject:self.views[self.focused]];
+    [choices sortWithOptions:NSSortStable usingComparator:^NSComparisonResult(NSView *a, NSView *b) {
+        NSInteger left = [self.styles[a.identifier ?: @""][@"order"] integerValue];
+        NSInteger right = [self.styles[b.identifier ?: @""][@"order"] integerValue];
+        return [@(left ?: NSIntegerMax) compare:@(right ?: NSIntegerMax)];
+    }];
+    NSView *active = self.views[self.focused];
+    if ([self.kinds[self.focused] isEqual:@"editor"]) active = [(NSScrollView *)active documentView];
+    NSUInteger i = [choices indexOfObject:active];
     if (i == NSNotFound) i = backwards ? 0 : choices.count-1;
     NSView *target = choices[(i + (backwards ? choices.count - 1 : 1)) % choices.count];
     [self.window makeFirstResponder:target];

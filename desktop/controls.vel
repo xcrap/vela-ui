@@ -161,3 +161,50 @@ fn menu(mut v: stringVector, key: string, title: string, entries: stringVector, 
     for i in 0..entries.len { mask = mask + desktop.bit(disabled[text(i)] != 0) }
     desktop.style(mut v, "disabledItems", mask)
 }
+// Public: Use trigger inside the form and options as the last child of
+// the outer stack. The menu takes focus without shifting the form.
+struct Placement {
+    x: u64
+    y: u64
+    width: u64
+}
+fn trigger(mut v: stringVector, key: string, placeholder: string, entries: stringVector, s: Menu, p: theme.Palette) {
+    title = placeholder
+    if s.selected < entries.len { title = entries[s.selected] }
+    kit.action(mut v, key + ".trigger", title, "chevron.down", kit.Style.Outline, p)
+    desktop.style(mut v, "text", "left")
+    desktop.style(mut v, "trailing", "1")
+    desktop.style(mut v, "expanded", desktop.bit(s.open))
+}
+fn options(mut v: stringVector, key: string, entries: stringVector, disabled: dict, s: Menu, at: Placement, p: theme.Palette) {
+    if !s.open { return }
+    desktop.stack(mut v, key + ".menu")
+    desktop.size(mut v, 0, desktop.grow)
+    desktop.edges(mut v, at.y, 0, 0, at.x)
+    desktop.style(mut v, "modal", "1")
+    desktop.style(mut v, "keys", "up down return escape")
+    kit.card(mut v, key + ".choices", p)
+    desktop.padding(mut v, 6, 6)
+    desktop.size(mut v, at.width, 0)
+    desktop.align(mut v, desktop.Align.Start, desktop.Align.Start)
+    desktop.style(mut v, "shadow", "1")
+    for i in 0..entries.len {
+        marker = ""
+        if i == s.selected { marker = "checkmark" }
+        kit.nav(mut v, key + "/" + text(i), entries[i], marker, s.highlight == i, p)
+        desktop.style(mut v, "selected", desktop.bit(s.selected == i))
+        desktop.disabled(mut v, disabled[text(i)] != 0)
+    }
+    desktop.end(mut v)
+    desktop.end(mut v)
+}
+fn selected(e: desktop.Event, count: u64) -> Result<u64> {
+    if e.action != desktop.Action.Change || e.number >= count || text(e.number) != e.value { return failure("invalid selection") }
+    return success(e.number)
+}
+fn emoji(mut v: stringVector, key: string, glyph: string, label: string, points: u64) {
+    desktop.label(mut v, key, glyph)
+    desktop.font(mut v, points, "normal")
+    desktop.size(mut v, points+8, points+8)
+    desktop.semantics(mut v, "AXImage", label)
+}
