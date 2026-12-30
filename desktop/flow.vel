@@ -7,6 +7,9 @@ fn bind(mut bindings: dict, key: string, kind: desktop.Action, message: u64) {
     if hasKey(bindings, id) { fail("duplicate event binding " + key) }
     bindings[id] = message
 }
+fn replaceTimer(mut bindings: dict, key: string, message: u64) {
+    bindings[text(u64(desktop.Action.Timer)) + ":" + key] = message
+}
 fn message(bindings: dict, e: desktop.Event, fallback: u64) -> u64 {
     id = text(u64(e.action)) + ":" + e.key
     if hasKey(bindings, id) { return bindings[id] }

@@ -12,6 +12,8 @@ import animation
 import path
 import display
 import stories
+import typed
+import messages
 
 fn mounts() -> Result {
     tree = stringVector()
@@ -181,7 +183,27 @@ fn scheduling() -> Result {
     return success("")
 }
 
+fn scheduled(key: string, milliseconds: u64) {
+    if key != "story/open" || milliseconds != 300 { fail("scheduled scoped key") }
+}
+fn checkedMessages() {
+    bindings = dict()
+    view = typed.ChildView("open", desktop.Action.Click, messages.Child.Settings)
+    typed.bind(mut bindings, typed.mapView("story/", view, messages.palette))
+    timer = typed.ChildCommand("open", 300, messages.Child.Archive)
+    typed.after(mut bindings, typed.mapCommand("story/", timer, messages.palette), scheduled)
+    click = desktop.event(desktop.Action.Click, "story/open", "")
+    tick = desktop.event(desktop.Action.Timer, "story/open", "")
+    other = desktop.event(desktop.Action.Click, "other/open", "")
+    if typed.resolve(bindings, tick, messages.App.Ignore) != messages.App.Archive { fail("mapped command") }
+    typed.after(mut bindings, typed.Command("story/open", 300, messages.App.ClearNotice), scheduled)
+    if typed.resolve(bindings, tick, messages.App.Ignore) != messages.App.ClearNotice { fail("replace command") }
+    if typed.resolve(bindings, click, messages.App.Ignore) != messages.App.Preferences { fail("mapped view") }
+    if typed.resolve(bindings, other, messages.App.Ignore) != messages.App.Ignore { fail("scope isolation") }
+}
+
 fn main() {
+    checkedMessages()
     scheduling()?
     past = stringVector()
     future = stringVector()

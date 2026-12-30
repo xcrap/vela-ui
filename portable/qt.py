@@ -3,7 +3,33 @@ import json
 import os
 import subprocess
 import sys
+from functools import lru_cache
+from pathlib import Path
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
+
+_icons = Path(__file__).with_name('controls.js').read_text(encoding='utf-8')
+PATHS, _ = json.JSONDecoder().raw_decode(_icons.partition('const paths = ')[2])
+
+
+@lru_cache(maxsize=256)
+def icon(name, ink):
+    if name not in PATHS:
+        return G.QIcon()
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24">'
+           f'<path d="{PATHS[name]}" fill="none" stroke="{ink}" stroke-width="1.75" '
+           'stroke-linecap="round" stroke-linejoin="round"/></svg>')
+    picture = G.QPixmap()
+    picture.loadFromData(svg.encode(), 'SVG')
+    return G.QIcon(picture)
+
+
+class Choice(W.QComboBox):
+    ink = '#657584'
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        with G.QPainter(self) as painter:
+            icon('chevron.down', self.ink).paint(painter, self.width()-26, (self.height()-16)//2, 16, 16)
 
 
 def color(raw, fallback='transparent'):
@@ -153,6 +179,22 @@ class Surface(W.QWidget):
             self.session.event(action=5)
         event.accept()
 
+    def eventFilter(self, widget, event):
+        if event.type() not in (C.QEvent.KeyPress, C.QEvent.KeyRelease) or not widget.isEnabled():
+            return False
+        key, style = widget.velaKeys
+        chord = G.QKeySequence(event.keyCombination()).toString(G.QKeySequence.PortableText).lower()
+        chord = chord.replace('meta+', 'cmd+')
+        if chord.endswith('esc'):
+            chord += 'ape'
+        if event.type() == C.QEvent.KeyRelease:
+            chord = 'release+' + chord
+        if chord not in style['keys'].split():
+            return False
+        if not event.isAutoRepeat() or style.get('repeat') != '0':
+            self.send(13, key, chord)
+        return style.get('bubble') != '1'
+
     def make(self, parent, node):
         kind, key = node['kind'], node['key']
         if kind in ('action', 'primary', 'button') or 'click' in node['style']:
@@ -166,6 +208,8 @@ class Surface(W.QWidget):
             widget.setTextFormat(C.Qt.PlainText)
         elif kind in ('search', 'field', 'password'):
             widget = W.QLineEdit(parent)
+            if kind == 'search':
+                widget.addAction(icon('magnifyingglass', '#7A8996'), W.QLineEdit.LeadingPosition)
             if kind == 'password':
                 widget.setEchoMode(W.QLineEdit.Password)
             widget.textEdited.connect(lambda t: self.send(1, key, t))
@@ -174,7 +218,7 @@ class Surface(W.QWidget):
             widget = W.QPlainTextEdit(parent)
             widget.textChanged.connect(lambda: self.send(1, key, widget.toPlainText()))
         elif kind in ('select', 'choice', 'segments', 'menu'):
-            widget = W.QComboBox(parent)
+            widget = Choice(parent)
             widget.activated.connect(lambda i: self.send(8 if kind == 'menu' else 1, key, i))
         elif kind == 'slider':
             widget = W.QSlider(C.Qt.Horizontal, parent)
@@ -200,13 +244,26 @@ class Surface(W.QWidget):
 
     def patch(self, widget, n):
         s, kind, value, title = n['style'], n['kind'], n['value'], n['title']
+        if sys.platform != 'darwin' and kind == 'action' and n['shortcut']:
+            title = title.replace('⌘', 'Ctrl+')
+        if 'modal' in s:
+            widget.setProperty('dismiss', s.get('dismiss',''))
+        if s.get('keys'):
+            widget.velaKeys = (n['key'], s)
+            widget.installEventFilter(self)
+        elif hasattr(widget, 'velaKeys'):
+            widget.removeEventFilter(self)
+            del widget.velaKeys
         widget.setGeometry(n['x'], n['y'], n['w'], n['h'])
-        widget.setToolTip(n['tip'])
+        widget.setToolTip(n['tip'] if sys.platform == 'darwin' else n['tip'].replace('⌘', 'Ctrl+'))
         widget.setAccessibleName(s.get('label',title) or n['key'])
         widget.setEnabled(not n['disabled'])
+        ink = color(n['tint'], '#FFFFFF' if kind == 'primary' or self.session.state['theme'] == 2 else '#17222B')
         if isinstance(widget, W.QAbstractButton):
-            icon = {'plus':'+', 'chevron.left':'‹', 'chevron.right':'›', 'xmark':'×'}.get(value,'')
-            widget.setText(icon if s.get('text') == 'hidden' and icon else title.replace('&','&&'))
+            glyph = icon(s.get('sort') or value, ink) if kind == 'action' else G.QIcon()
+            widget.setIcon(glyph)
+            widget.setIconSize(C.QSize(17,17))
+            widget.setText('' if s.get('text') == 'hidden' and not glyph.isNull() else title.replace('&','&&'))
             if isinstance(widget, W.QCheckBox):
                 widget.setTristate(value == '-1')
                 widget.setCheckState({'-1':C.Qt.PartiallyChecked,'1':C.Qt.Checked}.get(value,C.Qt.Unchecked))
@@ -224,6 +281,9 @@ class Surface(W.QWidget):
             if widget.toPlainText() != value:
                 widget.setPlainText(value)
         elif isinstance(widget, W.QComboBox):
+            # QAccessibleComboBox uses the current item for both name and value.
+            widget.setAccessibleDescription(s.get('label', ''))
+            widget.ink = ink
             widget.clear()
             widget.addItems((value if kind == 'menu' else title).split('\n'))
             widget.setCurrentIndex(-1 if kind == 'menu' else int(value))
@@ -239,15 +299,24 @@ class Surface(W.QWidget):
             widget.setRange(0, 0 if kind == 'spinner' else 100)
             widget.setValue(int(float(value or 0)))
         bg = color(n['fill'], {'primary':'#126856','divider':'#849099'}.get(kind, 'transparent'))
-        ink = color(n['tint'], '#FFFFFF' if kind == 'primary' or self.session.state['theme'] == 2 else '#17222B')
         edge = color(s.get('border',''), '#ABB5BE' if kind in ('field','search','select','segments','editor','button') else 'transparent')
         font = int(s.get('points',value if kind == 'title' else 14))
         corner = int(s.get('radius','0'))
         weight = 700 if s.get('face') == 'bold' or kind == 'title' else 500
         align = 'text-align:left;padding-left:8px;' if s.get('text') == 'left' else ''
+        if isinstance(widget, W.QLineEdit):
+            align = 'padding:0 8px;'
+        if isinstance(widget, Choice):
+            align = 'padding-left:9px;padding-right:24px;'
+        hover = color(s.get('hover',''), '#20809090')
+        if bg != 'transparent' and G.QColor(hover).alpha() < 255:
+            hover = G.QColor(bg).lighter(115).name()
         widget.setStyleSheet(f'#node{{color:{ink};background-color:{bg};border:1px solid {edge};'
                              f'border-radius:{corner}px;font-size:{font}px;font-weight:{weight};{align}}}'
-                             'QPushButton#node:hover{background:#80909090;} QPushButton#node:disabled{color:#85919a;}')
+                             f'QPushButton#node:hover{{background:{hover};}}'
+                             'QPushButton#node:disabled{color:#85919a;}'
+                             'QComboBox#node::drop-down{width:0;border:0;} QComboBox#node::down-arrow{image:none;}'
+                             'QLineEdit#node:focus,QComboBox#node:focus,QPlainTextEdit#node:focus{border-color:#339781;}')
         if isinstance(widget, W.QCheckBox):
             widget.setStyleSheet(widget.styleSheet() + ' QCheckBox::indicator{width:14px;height:14px;border:1px solid #9cacba;border-radius:4px;} QCheckBox::indicator:checked,QCheckBox::indicator:indeterminate{background:#126856;}')
         widget.show()
@@ -296,7 +365,8 @@ class Surface(W.QWidget):
                 bound.add(n['shortcut'])
                 self.shortcut(chord, widget.click)
         if modal:
-            self.shortcut('Escape', lambda: self.send(7, self.modal, 'escape'))
+            if 'escape' not in bound and modal.property('dismiss') not in ('2', '3'):
+                self.shortcut('Escape', lambda: self.send(7, self.modal, 'escape'))
         else:
             for chord, key in state['bindings'].items():
                 if chord not in bound:

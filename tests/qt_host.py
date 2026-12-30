@@ -1,13 +1,14 @@
-"""Exercise the standard I/O bridge and real Qt controls, entirely offscreen."""
+"""Exercise a Vela process and Qt controls. Use the offscreen plugin by default."""
 import os
 from pathlib import Path
 import subprocess
 import sys
 
-os.environ['QT_QPA_PLATFORM'] = 'offscreen'
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 PACKAGE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PACKAGE/'portable'))
 import qt
+from PySide6.QtTest import QTest
 
 with subprocess.Popen([PACKAGE/'ui', 'pipe', PACKAGE/'desktop/admin.vel'],
                       stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
@@ -15,7 +16,23 @@ with subprocess.Popen([PACKAGE/'ui', 'pipe', PACKAGE/'desktop/admin.vel'],
         app = qt.W.QApplication([])
         window = qt.Surface(qt.Pipe(process))
         window.show()
-        app.processEvents()
+        assert QTest.qWaitForWindowExposed(window, 5000)
+        assert app.platformName() == os.environ['QT_QPA_PLATFORM']
+        assert not window.nodes['columns'].icon().isNull()
+        assert len({window.nodes[k].height() for k in ('columns','search','filter')}) == 1
+        status = qt.G.QAccessible.queryAccessibleInterface(window.nodes['filter'])
+        assert status.text(qt.G.QAccessible.Description) == 'Status'
+        assert status.text(qt.G.QAccessible.Value) == 'All statuses'
+        QTest.mouseClick(window.nodes['commands'], qt.C.Qt.LeftButton)
+        command = window.nodes['command']
+        QTest.keyClick(command, qt.C.Qt.Key_Down)
+        QTest.keyClick(command, qt.C.Qt.Key_Return)
+        assert 'command' not in window.nodes and 'title' not in window.nodes
+        window.nodes['commands'].click()
+        QTest.keyClicks(window.nodes['command'], 'overview')
+        QTest.keyClick(window.nodes['command'], qt.C.Qt.Key_Return)
+        assert 'stats.1' in window.nodes
+        window.nodes['stories'].click()
         window.nodes['check.0'].click()
         window.nodes['selectAll'].click()
         window.nodes['bulk'].click()
@@ -25,10 +42,24 @@ with subprocess.Popen([PACKAGE/'ui', 'pipe', PACKAGE/'desktop/admin.vel'],
         window.nodes['notice.undo'].click()
         assert window.nodes['page.total'].text() == '1–8 of 18'
         window.nodes['new'].click()
-        window.nodes['title'].textEdited.emit("Vela 🌊")
+        QTest.keyClicks(window.nodes['title'], 'Vela ')
+        commit = qt.G.QInputMethodEvent()
+        commit.setCommitString('🌊')
+        app.sendEvent(window.nodes['title'], commit)
+        QTest.keyClicks(window.nodes['body'], 'Studio notes')
         window.nodes['confirm'].click()
         assert window.nodes['edit.19'].text() == "Vela 🌊"
+        window.nodes['edit.19'].click()
+        assert window.nodes['body'].toPlainText() == 'Studio notes'
+        window.nodes['cancel'].click()
+        window.resize(390, 844)
+        QTest.qWait(120)
+        assert 'navigation' in window.nodes and 'rail' not in window.nodes
         window.close()
-        print("Qt workflows passed")
+        print(app.platformName(), "Qt workflows passed")
     finally:
-        process.terminate()
+        process.stdin.close()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.terminate()

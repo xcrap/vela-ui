@@ -562,7 +562,7 @@ fn dialog(mut v: stringVector, s: stories.Screen, d: stories.Draft, p: theme.Pal
         for i in 0..stories.commands {
             item = stories.command(i)
             if contains(table.fold(item.title), needle) {
-                kit.nav(mut v, item.key, item.title, item.icon, found == d.highlight, p)
+                kit.nav(mut v, stories.palettePrefix + item.key, item.title, item.icon, found == d.highlight, p)
                 found = found + 1
             }
         }

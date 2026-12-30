@@ -1,6 +1,7 @@
 import desktop
 import table
 import kit
+import messages
 
 // The example's data model. IDs are append-only indices. Moving a story
 // to the archive retains its editorial status, author and position.
@@ -41,14 +42,16 @@ struct Command {
     key: string
     title: string
     icon: string
+    choice: messages.Child
 }
-const commands = 5
+const palettePrefix = "cmd."
+const commands = messages.Child.len
 fn command(i: u64) -> Command {
-    if i == 0 { return Command("cmd.new", "New story", "plus") }
-    if i == 1 { return Command("cmd.search", "Search stories", "magnifyingglass") }
-    if i == 2 { return Command("cmd.archive", "Archive", "archivebox") }
-    if i == 3 { return Command("cmd.settings", "Settings", "gearshape") }
-    return Command("cmd.overview", "Overview", "square.grid.2x2")
+    if i == 0 { return Command("new", "New story", "plus", messages.Child.New) }
+    if i == 1 { return Command("search", "Search stories", "magnifyingglass", messages.Child.Search) }
+    if i == 2 { return Command("archive", "Archive", "archivebox", messages.Child.Archive) }
+    if i == 3 { return Command("settings", "Settings", "gearshape", messages.Child.Settings) }
+    return Command("overview", "Overview", "square.grid.2x2", messages.Child.Overview)
 }
 fn matchCommand(query: string, index: u64) -> string {
     needle = table.fold(query)
@@ -56,7 +59,7 @@ fn matchCommand(query: string, index: u64) -> string {
     for i in 0..commands {
         item = command(i)
         if contains(table.fold(item.title), needle) {
-            if found == index { return item.key }
+            if found == index { return palettePrefix + item.key }
             found = found + 1
         }
     }

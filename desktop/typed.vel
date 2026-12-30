@@ -1,0 +1,47 @@
+import desktop
+import messages
+import flow
+
+// Public: Define App and Child enums in the application's messages.vel.
+// The host transports keys and events. Only this module stores enum ordinals.
+struct View {
+    key: string
+    action: desktop.Action
+    message: messages.App
+}
+struct Command {
+    key: string
+    milliseconds: u64
+    message: messages.App
+}
+struct ChildView {
+    key: string
+    action: desktop.Action
+    message: messages.Child
+}
+struct ChildCommand {
+    key: string
+    milliseconds: u64
+    message: messages.Child
+}
+
+// Public: Use the same key prefix as the child controls, including the separator.
+fn mapView(prefix: string, view: ChildView, lift: fn(messages.Child) -> messages.App) -> View {
+    return View(prefix + view.key, view.action, lift(view.message))
+}
+fn mapCommand(prefix: string, command: ChildCommand, lift: fn(messages.Child) -> messages.App) -> Command {
+    return Command(prefix + command.key, command.milliseconds, lift(command.message))
+}
+fn bind(mut bindings: dict, view: View) {
+    flow.bind(mut bindings, view.key, view.action, u64(view.message))
+}
+fn resolve(bindings: dict, event: desktop.Event, fallback: messages.App) -> messages.App {
+    return messages.App(flow.message(bindings, event, u64(fallback)))
+}
+
+// Public: Pass window.after as the scheduler. Replacing a pending timer also
+// replaces its message. Other actions on the same view retain their bindings.
+fn after(mut bindings: dict, command: Command, schedule: fn(string, u64)) {
+    flow.replaceTimer(mut bindings, command.key, u64(command.message))
+    schedule(command.key, command.milliseconds)
+}

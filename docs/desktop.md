@@ -7,8 +7,22 @@
 1. Keep durable data in an application model. [Stories](../desktop/stories.vel) assigns each new row a stable ID and stores the archive flag separately from publication status.
 2. Describe the current screen in a fresh `stringVector`. [The workspace](../desktop/workspace.vel) chooses a sidebar or compact menu based on window width. Each control has a stable key. Use `desktop.attach` to prefix keys in a reusable subtree and `desktop.local` to remove its scope from incoming events.
 3. Call `window.next(v)?` for one window. For repeated layouts use `window.nextCached(v, mut previous, mut frames)?`. Allocate one previous description and one vector of frames per window outside the loop. Text and appearance updates still reach the host when geometry can be reused.
-4. Handle the returned event. [Flow](../desktop/flow.vel) maps an action and key to an application enum and retains the original event for its value. Use `issue` and `accept` to discard stale or duplicate replies. Queue effects with `flow.queue` and apply them with `services.perform` after updating state.
+4. Handle the returned event. [Typed bindings](../desktop/typed.vel) map an action and key to an application enum and retain the original event for its value. Use [flow.issue and flow.accept](../desktop/flow.vel) to discard stale or duplicate replies. Queue effects with `flow.queue` and apply them with `services.perform` after updating state.
 5. The next frame reflects the change. Break the loop on `Close`. For [several windows](../desktop/multi.vel), create a document, panel or HUD using `window.create`, select each by name and call `window.show`. Then call `window.wait` once. `window.current` identifies the source.
+
+## Typed messages
+
+Edit `messages.vel` in a project created with `ui new`. The app defines two enums, `App` and `Child`. A `typed.View` binds a control to an app message. A `typed.Command` carries a timer key, a delay in milliseconds and the message to deliver. Reusing the timer key replaces its pending command. Use a separate binding dictionary per window.
+
+```vela
+bindings = dict()
+typed.bind(mut bindings, typed.View("add", desktop.Action.Click, messages.App.Add))
+typed.after(mut bindings, typed.Command("idle", 30000, messages.App.Reset), window.after)
+event = window.next(v)?
+message = typed.resolve(bindings, event, messages.App.Ignore)
+```
+
+For child controls use `typed.ChildView` and `typed.ChildCommand`. Supply a prefix including the separator and a checked mapping function to `typed.mapView` or `typed.mapCommand`. The compiler rejects a child message passed directly to an app binding. See the [palette mapping](../desktop/messages.vel) and [Admin event loop](../desktop/admin.vel). This convention specializes the bindings to one app enum and one child enum per module.
 
 For a subtree with local keys, call [session.attach](../desktop/session.vel) with a scope and a fragment. It assigns positional keys to unnamed siblings, rejects duplicate names within a parent and closes open groups at the fragment boundary. Use explicit keys for reorderable items. Cache stable fragments with `remember` and `reuse`. Include all inputs that can affect the fragment in the revision.
 
@@ -61,7 +75,7 @@ For Windows, the experimental split configuration runs the Qt view on Windows an
 py packages/vela-ui/portable/qt.py wsl.exe /home/me/vela/packages/vela-ui/ui pipe /home/me/vela/packages/vela-ui/desktop/admin.vel
 ```
 
-For an optional Qt GPU compositor, set `VELA_QT_GPU` to `Metal`, `Vulkan` or `Direct3D12` on a compatible system with recent PySide6 Essentials. The canvas rasterizes its paths with QPainter and uploads the result to a Qt graphics texture. The default widget path works offscreen.
+For an optional Qt GPU compositor, set `VELA_QT_GPU` to `Metal`, `Vulkan` or `Direct3D12` on a compatible system with recent PySide6 Essentials. The canvas rasterizes its paths with QPainter and uploads the result to a Qt graphics texture. The default widget path works offscreen. On Linux, select an active display with `QT_QPA_PLATFORM=xcb` for X11 or `QT_QPA_PLATFORM=wayland` for Wayland. Run `python3 -B packages/vela-ui/tests/qt_host.py` to drive Admin on that display. The test edits sample data in its own session.
 
 [Mobile launchers](../mobile/README.md) connect UIKit or Android views to a dedicated local session. Both controllers serialize events and use the frame version to recover from out-of-date replies.
 

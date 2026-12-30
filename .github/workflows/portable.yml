@@ -31,11 +31,33 @@ jobs:
       - name: Exercise Qt widgets and Vulkan texture composition
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y xvfb xauth libegl1 libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 libxcb-randr0 libxcb-sync1 libxcb-xfixes0 libxcb-render0 libvulkan1 mesa-vulkan-drivers
+          sudo apt-get install -y weston xvfb xauth libegl1 libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 libxcb-randr0 libxcb-sync1 libxcb-xfixes0 libxcb-render0 libvulkan1 mesa-vulkan-drivers
           python3 -m pip install PySide6-Essentials==6.12.1
           python3 -B packages/vela-ui/tests/qt_host.py
-          ldd "$(python3 -c 'from PySide6.QtCore import QLibraryInfo; print(QLibraryInfo.path(QLibraryInfo.LibraryPath.PluginsPath))')/platforms/libqxcb.so"
-          VELA_QT_GPU=Vulkan xvfb-run -a python3 -B packages/vela-ui/tests/texture.py
+      - name: Run Admin on X11
+        env:
+          QT_QPA_PLATFORM: xcb
+          VELA_QT_GPU: Vulkan
+        run: |
+          xvfb-run -a python3 -B packages/vela-ui/tests/texture.py
+          xvfb-run -a python3 -B packages/vela-ui/tests/qt_host.py
+      - name: Run Admin on Wayland
+        env:
+          QT_QPA_PLATFORM: wayland
+          VELA_QT_GPU: Vulkan
+          WAYLAND_DISPLAY: vela-wayland
+        run: |
+          export XDG_RUNTIME_DIR=$(mktemp -d)
+          weston --backend=headless-backend.so --idle-time=0 --width=1440 --height=980 --socket="$WAYLAND_DISPLAY" &
+          compositor=$!
+          trap 'kill "$compositor" || true' EXIT
+          for attempt in {1..100}; do
+            test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" && break
+            sleep .1
+          done
+          test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+          python3 -B packages/vela-ui/tests/texture.py
+          python3 -B packages/vela-ui/tests/qt_host.py
 
   windows:
     runs-on: windows-latest

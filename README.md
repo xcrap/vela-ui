@@ -62,7 +62,7 @@ packages/vela-ui/ui new MyWindow
 packages/vela-ui/ui web MyWindow/main.vel
 ```
 
-See the [application guide](docs/desktop.md) for the standalone WebAssembly export, Qt graphics backends, mobile launchers and replay tests.
+The starter includes [typed bindings](docs/desktop.md#typed-messages). Define the application and child enums in `messages.vel`. See the [application guide](docs/desktop.md) for the standalone WebAssembly export, Qt graphics backends, mobile launchers and replay tests.
 
 Keep the Vela modules next to your entry file. From the workspace root, copy a starter to a new directory.
 

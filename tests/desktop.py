@@ -27,6 +27,23 @@ class Portable(unittest.TestCase):
             result = run(UI, "replay", app/"main.vel")
             self.assertEqual(json.loads(result.stdout)["title"], "Counter")
 
+    def test_distinct_messages(self):
+        with tempfile.TemporaryDirectory() as output:
+            app = Path(output)/"Example"
+            run(UI, "new", app)
+            probe = app/"probe.vel"
+            for value in ('typed.View("button", desktop.Action.Click, {})', 'typed.Command("timer", 50, {})'):
+                for case, valid in (("messages.App.Add", True), ("messages.Child.Increment", False)):
+                    expr = value.format(case)
+                    probe.write_text("import typed\nimport desktop\nimport messages\nfn main() {\n    item = " + expr + "\n}\n")
+                    result = run(ROOT / "vela", "check", probe, "--json", check=False)
+                    report = json.loads(result.stdout)
+                    self.assertEqual(report["ok"], valid, result.stdout)
+                    if not valid:
+                        self.assertEqual(report["code"], "type_mismatch")
+                        self.assertIn("Child", report["message"])
+                        self.assertIn("App", report["message"])
+
     def test_components(self):
         output = run(ROOT / "vela", "run", DESKTOP / "features.vel")
         self.assertIn("component checks passed", output.stdout)

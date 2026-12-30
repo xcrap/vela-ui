@@ -1,0 +1,13 @@
+// The application owns this module. The command palette emits Child values.
+enum App { Ignore, New, Columns, Commands, Preferences, SaveView, Search, Bulk, Cancel, Archive, Overview, ClearNotice }
+enum Child { New, Search, Archive, Settings, Overview }
+
+fn palette(choice: Child) -> App {
+    match choice {
+        New { return App.New }
+        Search { return App.Search }
+        Archive { return App.Archive }
+        Settings { return App.Preferences }
+        Overview { return App.Overview }
+    }
+}
