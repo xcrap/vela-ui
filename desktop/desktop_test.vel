@@ -1,0 +1,137 @@
+import desktop
+import layout
+import motion
+import trip
+
+fn reject(v: stringVector, part: string) {
+    frames = vector()
+    result = layout.compute(v, 320, 180, mut frames)
+    if result.ok || !contains(result.error, part) { fail("missing diagnostic for " + part) }
+}
+
+fn invalid() {
+    v = stringVector()
+    reject(v, "complete")
+    desktop.column(mut v, "root", 8, 12)
+    reject(v, "root")
+    desktop.button(mut v, "add", "Add one")
+    desktop.button(mut v, "add", "Duplicate")
+    desktop.end(mut v)
+    reject(v, "add")
+    clear(mut v)
+    desktop.end(mut v)
+    reject(v, "container")
+    clear(mut v)
+    desktop.grid(mut v, "tiles", 0, 4)
+    desktop.end(mut v)
+    reject(v, "tiles")
+    clear(mut v)
+    desktop.select(mut v, "city", "Pico\nFaial", 2)
+    reject(v, "city")
+    clear(mut v)
+    desktop.spacer(mut v, "space", 0 - 1, 0)
+    reject(v, "space")
+    clear(mut v)
+    desktop.row(mut v, "buttons", 0)
+    desktop.button(mut v, "yes", "Yes")
+    desktop.shortcut(mut v, "return")
+    desktop.button(mut v, "no", "No")
+    desktop.shortcut(mut v, "return")
+    desktop.end(mut v)
+    reject(v, "shortcut")
+}
+
+fn geometry() -> Result {
+    v = stringVector()
+    f = vector()
+    desktop.column(mut v, "root", 8, 10)
+    desktop.row(mut v, "row", 5)
+    desktop.button(mut v, "left", "A")
+    desktop.button(mut v, "right", "B")
+    desktop.end(mut v)
+    desktop.scroll(mut v, "scroll", 4, desktop.grow)
+    for i in 0..10 { desktop.label(mut v, "row" + text(i), text(i)) }
+    desktop.end(mut v)
+    desktop.end(mut v)
+    layout.compute(v, 320, 180, mut f)?
+    left = 2 * layout.stride
+    right = 3 * layout.stride
+    scroll = 5 * layout.stride
+    if f[left + layout.w] != 147 || f[right + layout.x] != 152 || f[right + layout.w] != 148 {
+        return failure("row lost its rounding remainder")
+    }
+    if f[scroll + layout.h] != 120 || f[scroll + layout.natural] != 246 {
+        return failure("scroll viewport confused with document height")
+    }
+    layout.compute(v, 0, 0, mut f)?
+    if f[right + layout.w] != 0 || f[scroll + layout.h] != 0 { return failure("tiny viewport wrapped") }
+    clear(mut v)
+    desktop.grid(mut v, "grid", 3, 5)
+    for i in 0..4 { desktop.label(mut v, text(i), "cell") }
+    desktop.end(mut v)
+    layout.compute(v, 311, 100, mut f)?
+    if f[3 * layout.stride + layout.w] != 101 || f[4 * layout.stride + layout.y] != 26 {
+        return failure("partial grid row")
+    }
+    return success("")
+}
+
+fn checklist() -> Result {
+    names = stringVector()
+    status = vector()
+    trip.start(mut names, mut status)
+    state = trip.State("", 0, false)
+    state = trip.update(state, desktop.event(desktop.Action.Submit, "draft", "   "), mut names, mut status)
+    if names.len != 6 { return failure("accepted empty item") }
+    value = "Café 🌊\n\"<&>"
+    state = trip.update(state, desktop.event(desktop.Action.Submit, "draft", value), mut names, mut status)
+    state = trip.update(state, desktop.event(desktop.Action.Change, "item2", "1"), mut names, mut status)
+    state = trip.update(state, desktop.event(desktop.Action.Click, "clear", ""), mut names, mut status)
+    if status[2] != trip.removed || status[6] != trip.pending { return failure("unstable item key") }
+    v = stringVector()
+    f = vector()
+    trip.draw(mut v, state, names, status)
+    layout.compute(v, 522, 676, mut f)?
+    found = false
+    for i in 0..(v.len / desktop.stride) {
+        b = i * desktop.stride
+        if v[b + desktop.id] == "item6" && v[b + desktop.name] == value { found = true }
+        if v[b + desktop.id] == "item2" { return failure("cleared row still visible") }
+    }
+    if !found { return failure("lost Unicode text") }
+    return success("")
+}
+
+fn lists() -> Result {
+    v = stringVector()
+    empty = desktop.list(mut v, "list", 0, 20, 200, 30)?
+    if empty.first != 0 || empty.limit != 0 || empty.below != 0 { return failure("empty list") }
+    clear(mut v)
+    tooLarge = desktop.list(mut v, "list", 0 - 1, 25, 200, 0)
+    if tooLarge.ok || v.len != 0 { return failure("invalid list mutated the frame") }
+    zero = desktop.list(mut v, "list", 10, 0, 200, 0)
+    if zero.ok { return failure("zero row height") }
+    last = desktop.list(mut v, "list", 10000, 25, 200, 0 - 1)?
+    if last.first != 9991 || last.limit != 10000 || last.below != 0 { return failure("end of list") }
+    return success("")
+}
+
+fn springs() {
+    a = motion.advance(motion.rest(100.0), 300.0, 16, 300, 0.75, false)
+    if a.position <= 100.0 || a.velocity <= 0.0 { fail("spring did not start") }
+    b = motion.advance(a, 0.0, 0, 300, 0.75, false)
+    if a.position != b.position || a.velocity != b.velocity { fail("jump on reversal") }
+    c = motion.advance(b, 5.0, 1, 300, 0.75, true)
+    if c.position != 5.0 || c.velocity != 0.0 { fail("reduced motion ignored") }
+    for i in 0..160 { b = motion.advance(b, 0.0, 16, 300, 0.75, false) }
+    if b.position != 0.0 || b.velocity != 0.0 { fail("spring did not settle") }
+}
+
+fn main() {
+    invalid()
+    geometry()?
+    checklist()?
+    lists()?
+    springs()
+    print("Vela UI layout, input and motion passed")
+}

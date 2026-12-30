@@ -1,0 +1,21 @@
+import desktop
+import window
+import trip
+
+fn main() {
+    names = stringVector()
+    status = vector()
+    trip.start(mut names, mut status)
+    state = trip.State("", 0, false)
+    window.open("Trail pack", 522, 676)?
+    while true {
+        if state.dark { window.theme(desktop.Theme.Dark) }
+        else { window.theme(desktop.Theme.Light) }
+        v = stringVector()
+        trip.draw(mut v, state, names, status)
+        e = window.next(v)?
+        if e.action == desktop.Action.Close { break }
+        state = trip.update(state, e, mut names, mut status)
+        if e.key == "add" || e.action == desktop.Action.Submit { window.focus("draft") }
+    }
+}

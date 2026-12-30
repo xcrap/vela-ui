@@ -1,0 +1,36 @@
+// Public: Keep both position and velocity when changing the target.
+struct Spring {
+    position: f64
+    velocity: f64
+}
+
+fn rest(target: f64) -> Spring { return Spring(target, 0.0) }
+fn small(x: f64) -> bool { return x < 0.001 && x > -0.001 }
+
+// Public: Advance a damped spring with elapsed milliseconds. Response controls
+// the period in milliseconds. Use a damping ratio of 1 for critical damping.
+fn advance(state: Spring, target: f64, elapsed: u64, response: u64, damping: f64, reduced: bool) -> Spring {
+    if reduced || response == 0 { return rest(target) }
+    period = response
+    if period < 80 { period = 80 }
+    ratio = damping
+    if ratio < 0.05 { ratio = 0.05 }
+    if ratio > 2.0 { ratio = 2.0 }
+    omega = 6283.185307179586 / f64(period)
+    next = state
+    left = elapsed
+    // Limit catch-up work after a suspended application. Substeps are at
+    // most 2 ms even if the previous frame took longer than expected.
+    if left > 1000 { left = 1000 }
+    while left > 0 {
+        step = 2
+        if left < step { step = left }
+        dt = f64(step) / 1000.0
+        acceleration = omega * omega * (target - next.position) - 2.0 * ratio * omega * next.velocity
+        next.velocity = next.velocity + acceleration * dt
+        next.position = next.position + next.velocity * dt
+        left = left - step
+    }
+    if small(next.position - target) && small(next.velocity) { return rest(target) }
+    return next
+}

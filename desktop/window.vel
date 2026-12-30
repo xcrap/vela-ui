@@ -1,0 +1,57 @@
+import desktop
+import layout
+
+// Explicit native boundary. All arguments are borrowed for one call.
+// AppKit queues actions and never calls back into a running Vela frame.
+extern fn uiOpen(title: string, w: u64, h: u64) -> Result
+extern fn uiWidth() -> u64
+extern fn uiHeight() -> u64
+extern fn uiTheme(theme: u64)
+extern fn uiFocus(key: string)
+extern fn uiAfter(key: string, milliseconds: u64)
+extern fn uiFullscreen()
+extern fn uiQuit()
+extern fn uiBegin()
+extern fn uiMount(kind: string, key: string, parent: string, label: string, value: string, x: u64, y: u64, w: u64, h: u64, content: u64, tint: string, fill: string, shortcut: string, tip: string, disabled: string) -> Result
+extern fn uiWait() -> Result<u64>
+extern fn uiKey() -> Result
+extern fn uiValue() -> Result
+
+// Public: Open one window and draw the first frame before calling next.
+fn open(title: string, w: u64, h: u64) -> Result { return uiOpen(title, w, h) }
+fn width() -> u64 { return uiWidth() }
+fn height() -> u64 { return uiHeight() }
+fn theme(value: desktop.Theme) { uiTheme(u64(value)) }
+fn focus(key: string) { uiFocus(key) }
+fn after(key: string, milliseconds: u64) { uiAfter(key, milliseconds) }
+fn fullscreen() { uiFullscreen() }
+fn quit() { uiQuit() }
+
+// Public: Wait for an action after presenting the frame. Reuse an existing
+// stringVector by clearing it before the next draw.
+fn next(v: stringVector) -> Result<desktop.Event> {
+    frames = vector()
+    layout.compute(v, width(), height(), mut frames)?
+    uiBegin()
+    for i in 0..(v.len / desktop.stride) {
+        a = i * desktop.stride
+        b = i * layout.stride
+        if v[a] == "end" { continue }
+        parent = ""
+        if i != 0 { parent = v[frames[b + layout.parent] / layout.stride * desktop.stride + desktop.id] }
+        uiMount(v[a], v[a + desktop.id], parent, v[a + desktop.name], v[a + desktop.data],
+            frames[b + layout.x], frames[b + layout.y], frames[b + layout.w], frames[b + layout.h],
+            frames[b + layout.natural], v[a + desktop.tint], v[a + desktop.fill],
+            v[a + desktop.hotkey], v[a + desktop.hint], v[a + desktop.inactive])?
+    }
+    action = uiWait()?
+    if action >= desktop.Action.len { return failure("unknown window action") }
+    key = uiKey()?
+    value = uiValue()?
+    return success(desktop.event(desktop.Action(action), key, value))
+}
+
+extern fn uiClock() -> u64
+extern fn uiReduced() -> u64
+fn milliseconds() -> u64 { return uiClock() }
+fn reducedMotion() -> bool { return uiReduced() != 0 }

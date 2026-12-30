@@ -1,0 +1,203 @@
+// Public: Build one frame in a fresh stringVector. Give each node a stable,
+// window-wide key. Close containers with end. Modifiers affect the last node.
+import scan
+
+enum Theme { System, Light, Dark }
+enum Action { Click, Change, Submit, Timer, Resize, Close, Scroll }
+
+struct Event {
+    action: Action
+    key: string
+    value: string
+    number: u64
+}
+
+fn number(value: string) -> u64 {
+    parsed = scan.integer(value, 0)
+    if parsed.end != value.len || parsed.value < 0 { return 0 }
+    return u64(parsed.value)
+}
+
+fn event(action: Action, key: string, value: string) -> Event {
+    return Event(action, key, value, number(value))
+}
+
+// Compact records shared by the headless layout pass and the window adapter.
+// Text remains a separate string even when it contains punctuation or newlines.
+const stride = 14
+const role = 0
+const id = 1
+const name = 2
+const data = 3
+const width = 4
+const height = 5
+const spacing = 6
+const inset = 7
+const tracks = 8
+const tint = 9
+const fill = 10
+const hotkey = 11
+const hint = 12
+const inactive = 13
+const grow = 1000000
+
+fn node(mut v: stringVector, kind: string, key: string, title: string, value: string, w: u64, h: u64) {
+    push(mut v, kind)
+    push(mut v, key)
+    push(mut v, title)
+    push(mut v, value)
+    push(mut v, text(w))
+    push(mut v, text(h))
+    push(mut v, "0")
+    push(mut v, "0")
+    push(mut v, "1")
+    push(mut v, "")
+    push(mut v, "")
+    push(mut v, "")
+    push(mut v, "")
+    push(mut v, "")
+}
+
+fn set(mut v: stringVector, slot: u64, value: string) {
+    if v.len < stride || slot >= stride || v[v.len - stride] == "end" {
+        fail("desktop modifier requires a preceding node")
+    }
+    v[v.len - stride + slot] = value
+}
+
+// Public: Zero width shares the row. Zero container height hugs its children.
+// Use desktop.grow for remaining vertical space.
+fn size(mut v: stringVector, w: u64, h: u64) {
+    set(mut v, width, text(w))
+    set(mut v, height, text(h))
+}
+
+fn foreground(mut v: stringVector, color: string) { set(mut v, tint, color) }
+fn background(mut v: stringVector, color: string) { set(mut v, fill, color) }
+fn shortcut(mut v: stringVector, key: string) { set(mut v, hotkey, key) }
+fn tooltip(mut v: stringVector, value: string) { set(mut v, hint, value) }
+fn disabled(mut v: stringVector, flag: bool) {
+    if flag { set(mut v, inactive, "1") }
+    else { set(mut v, inactive, "") }
+}
+
+fn group(kind: string) -> bool {
+    return kind == "column" || kind == "row" || kind == "stack" || kind == "grid" || kind == "scroll"
+}
+
+fn container(mut v: stringVector, kind: string, key: string, gap: u64, padding: u64) {
+    node(mut v, kind, key, "", "", 0, 0)
+    set(mut v, spacing, text(gap))
+    set(mut v, inset, text(padding))
+}
+
+fn column(mut v: stringVector, key: string, gap: u64, padding: u64) {
+    container(mut v, "column", key, gap, padding)
+}
+fn row(mut v: stringVector, key: string, gap: u64) { container(mut v, "row", key, gap, 0) }
+fn stack(mut v: stringVector, key: string) { container(mut v, "stack", key, 0, 0) }
+fn grid(mut v: stringVector, key: string, columns: u64, gap: u64) {
+    container(mut v, "grid", key, gap, 0)
+    set(mut v, tracks, text(columns))
+}
+fn scroll(mut v: stringVector, key: string, gap: u64, h: u64) {
+    container(mut v, "scroll", key, gap, 0)
+    size(mut v, 0, h)
+}
+fn end(mut v: stringVector) { node(mut v, "end", "", "", "", 0, 0) }
+
+fn spacer(mut v: stringVector, key: string, w: u64, h: u64) { node(mut v, "space", key, "", "", w, h) }
+fn divider(mut v: stringVector, key: string) { node(mut v, "divider", key, "", "", 0, 1) }
+fn label(mut v: stringVector, key: string, value: string) { node(mut v, "label", key, value, "", 0, 21) }
+fn title(mut v: stringVector, key: string, value: string, points: u64) {
+    node(mut v, "title", key, value, text(points), 0, points + 10)
+}
+fn caption(mut v: stringVector, key: string, value: string) { node(mut v, "caption", key, value, "", 0, 18) }
+fn icon(mut v: stringVector, key: string, symbol: string, description: string, points: u64) {
+    node(mut v, "icon", key, description, symbol, points, points)
+}
+fn image(mut v: stringVector, key: string, path: string, description: string, w: u64, h: u64) {
+    node(mut v, "image", key, description, path, w, h)
+}
+fn button(mut v: stringVector, key: string, title: string) { node(mut v, "button", key, title, "", 0, 32) }
+fn primary(mut v: stringVector, key: string, title: string) { node(mut v, "primary", key, title, "", 0, 32) }
+
+fn bit(flag: bool) -> string {
+    if flag { return "1" }
+    return "0"
+}
+fn checkbox(mut v: stringVector, key: string, title: string, checked: bool) {
+    node(mut v, "checkbox", key, title, bit(checked), 0, 24)
+}
+fn toggle(mut v: stringVector, key: string, title: string, checked: bool) {
+    node(mut v, "toggle", key, title, bit(checked), 56, 26)
+}
+fn field(mut v: stringVector, key: string, placeholder: string, value: string) {
+    node(mut v, "field", key, placeholder, value, 0, 30)
+}
+fn editor(mut v: stringVector, key: string, title: string, value: string, h: u64) {
+    node(mut v, "editor", key, title, value, 0, h)
+}
+
+fn percent(value: u64) -> string {
+    if value > 100 { return "100" }
+    return text(value)
+}
+fn slider(mut v: stringVector, key: string, title: string, value: u64) {
+    node(mut v, "slider", key, title, percent(value), 0, 26)
+}
+fn progress(mut v: stringVector, key: string, title: string, value: u64) {
+    node(mut v, "progress", key, title, percent(value), 0, 10)
+}
+fn spinner(mut v: stringVector, key: string, title: string) { node(mut v, "spinner", key, title, "", 18, 18) }
+
+// Public: Separate choices with a newline. Selection indices start at zero.
+fn segments(mut v: stringVector, key: string, choices: string, selected: u64) {
+    node(mut v, "segments", key, choices, text(selected), 0, 30)
+}
+fn select(mut v: stringVector, key: string, choices: string, selected: u64) {
+    node(mut v, "select", key, choices, text(selected), 0, 30)
+}
+
+// Public: Canvas coordinates span 0..1000 in each axis, starting at top left.
+// Paint in order. Shape coordinates are independent of the window scale.
+fn ellipse(color: string, x: u64, y: u64, w: u64, h: u64) -> string {
+    return "E " + color + " " + text(x) + " " + text(y) + " " + text(w) + " " + text(h) + "\n"
+}
+fn polygon(color: string, points: string) -> string { return "P " + color + " " + points + "\n" }
+fn stroke(color: string, points: string) -> string { return "L " + color + " " + points + "\n" }
+fn canvas(mut v: stringVector, key: string, description: string, picture: string, h: u64) {
+    node(mut v, "canvas", key, description, picture, 0, h)
+}
+
+// Public: Visible fixed-height rows with one extra row on either side.
+// The two spacers keep document geometry constant as the window moves.
+struct Range {
+    first: u64
+    limit: u64
+    below: u64
+}
+
+fn list(mut v: stringVector, key: string, rows: u64, rowHeight: u64, viewport: u64, offset: u64) -> Result<Range> {
+    if rowHeight == 0 || rowHeight >= grow || viewport == 0 || viewport >= grow || rows > (grow - 1) / rowHeight {
+        return failure("invalid list dimensions at " + key)
+    }
+    extent = rows * rowHeight
+    last = 0
+    if extent > viewport { last = extent - viewport }
+    top = offset
+    if top > last { top = last }
+    first = top / rowHeight
+    if first > 0 { first = first - 1 }
+    limit = (top + viewport + rowHeight - 1) / rowHeight + 1
+    if limit > rows { limit = rows }
+    scroll(mut v, key, 0, viewport)
+    set(mut v, data, "virtual")
+    spacer(mut v, key + ".above", 0, first * rowHeight)
+    return success(Range(first, limit, (rows - limit) * rowHeight))
+}
+
+fn endList(mut v: stringVector, key: string, rows: Range) {
+    spacer(mut v, key + ".below", 0, rows.below)
+    end(mut v)
+}

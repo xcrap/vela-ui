@@ -1,0 +1,158 @@
+import desktop
+
+// One stable index per item. Clearing packed items leaves a tombstone so
+// the next addition can never inherit another item's native control.
+const pending = 0
+const packed = 1
+const removed = 2
+
+struct State {
+    draft: string
+    filter: u64
+    dark: bool
+}
+
+fn start(mut names: stringVector, mut status: vector) {
+    clear(mut names)
+    clear(mut status)
+    push(mut names, "Trail map and permit")
+    push(mut names, "Headlamp")
+    push(mut names, "Water bottle")
+    push(mut names, "Rain shell")
+    push(mut names, "Lunch and snacks")
+    push(mut names, "First aid kit")
+    for i in 0..names.len {
+        if i < 2 { push(mut status, packed) }
+        else { push(mut status, pending) }
+    }
+}
+
+fn blank(value: string) -> bool {
+    for c in value {
+        if c > 32 { return false }
+    }
+    return true
+}
+
+fn update(state: State, e: desktop.Event, mut names: stringVector, mut status: vector) -> State {
+    next = state
+    if e.key == "draft" && e.action == desktop.Action.Change {
+        next.draft = e.value
+    } else if e.key == "add" || (e.key == "draft" && e.action == desktop.Action.Submit) {
+        value = state.draft
+        if e.key == "draft" { value = e.value }
+        if !blank(value) {
+            push(mut names, value)
+            push(mut status, pending)
+            next.draft = ""
+            if state.filter == 2 { next.filter = 0 }
+        }
+    } else if e.key == "theme" { next.dark = e.number == 1 }
+    else if e.key == "filter" && e.number < 3 { next.filter = e.number }
+    else if e.key == "clear" {
+        for mut item in status {
+            if item == packed { item = removed }
+        }
+    } else if e.key == "reset" {
+        start(mut names, mut status)
+        next.draft = ""
+        next.filter = 0
+    } else if e.action == desktop.Action.Change {
+        for i in 0..status.len {
+            if e.key == "item" + text(i) && status[i] != removed && e.number < 2 {
+                status[i] = e.number
+                break
+            }
+        }
+    }
+    return next
+}
+
+fn mountain(dark: bool) -> string {
+    sky = "236569"
+    glow = "FFC67D"
+    ridge = "5E9A91"
+    face = "356B6E"
+    if dark {
+        sky = "1B2F4F"
+        glow = "DEE6FF"
+        ridge = "53678E"
+        face = "374C6B"
+    }
+    scene = desktop.polygon(sky, "0 0 1000 0 1000 1000 0 1000")
+    scene = scene + desktop.ellipse(glow, 764, 95, 137, 465)
+    scene = scene + desktop.polygon(ridge, "0 840 120 750 260 780 428 628 500 612 575 443 639 281 662 283 694 202 711 204 722 275 766 334 834 514 939 589 1000 540 1000 1000 0 1000")
+    scene = scene + desktop.polygon(face, "385 794 540 565 563 563 637 306 674 317 699 218 700 441 681 516 680 656 639 805")
+    scene = scene + desktop.polygon("D9E5D6", "603 384 639 281 662 283 694 202 711 204 722 275 749 323 712 299 704 343 681 287 650 351 641 319")
+    scene = scene + desktop.polygon("204D57", "0 680 116 713 164 746 292 696 399 724 468 790 646 600 723 577 773 613 847 606 1000 475 1000 1000 0 1000")
+    scene = scene + desktop.polygon("103841", "0 790 93 745 186 760 301 813 415 817 546 767 640 805 769 717 847 756 958 692 1000 716 1000 1000 0 1000")
+    scene = scene + desktop.polygon("0C2B32", "0 820 176 865 238 850 455 921 589 862 703 903 841 794 1000 867 1000 1000 0 1000")
+    scene = scene + desktop.stroke("CAE5CF", "460 175 477 192 494 167")
+    return scene + desktop.stroke("CAE5CF", "510 128 522 140 535 119")
+}
+
+fn banner(mut v: stringVector, dark: bool) {
+    desktop.stack(mut v, "hero")
+    desktop.canvas(mut v, "mountain", "Mount Pico above the clouds", mountain(dark), 146)
+    desktop.column(mut v, "location", 4, 22)
+    desktop.caption(mut v, "eyebrow", "AZORES    /    DAY HIKE")
+    desktop.foreground(mut v, "C8E7DC")
+    desktop.title(mut v, "destination", "Mount Pico", 29)
+    desktop.foreground(mut v, "FFFFFF")
+    desktop.label(mut v, "elevation", "2,351 m   ·   Pico Island")
+    desktop.foreground(mut v, "E4F6F1")
+    desktop.end(mut v)
+    desktop.end(mut v)
+}
+
+fn draw(mut v: stringVector, state: State, names: stringVector, status: vector) {
+    done = 0
+    total = 0
+    for item in status {
+        if item != removed { total = total + 1 }
+        if item == packed { done = done + 1 }
+    }
+    progress = 0
+    if total > 0 { progress = done * 100 / total }
+
+    desktop.column(mut v, "root", 12, 22)
+    banner(mut v, state.dark)
+    desktop.row(mut v, "summary", 10)
+    desktop.title(mut v, "list", "Packing list", 22)
+    desktop.caption(mut v, "count", text(done) + " of " + text(total) + " packed")
+    desktop.size(mut v, 100, 18)
+    desktop.end(mut v)
+    desktop.progress(mut v, "progress", "Packing progress", progress)
+    desktop.segments(mut v, "filter", "All\nRemaining\nPacked", state.filter)
+    desktop.row(mut v, "entry", 8)
+    desktop.field(mut v, "draft", "Add an item", state.draft)
+    desktop.primary(mut v, "add", "Add")
+    desktop.size(mut v, 76, 32)
+    desktop.disabled(mut v, blank(state.draft))
+    desktop.end(mut v)
+
+    desktop.scroll(mut v, "items", 10, desktop.grow)
+    visible = 0
+    for i in 0..names.len {
+        item = status[i]
+        if item == removed || (state.filter != 0 && state.filter != item + 1) { continue }
+        desktop.checkbox(mut v, "item" + text(i), names[i], item == packed)
+        desktop.tooltip(mut v, names[i])
+        visible = visible + 1
+    }
+    if visible == 0 { desktop.caption(mut v, "empty", "No items in this view.") }
+    desktop.end(mut v)
+    desktop.divider(mut v, "line")
+    desktop.row(mut v, "tools", 8)
+    desktop.icon(mut v, "moon", "moon.fill", "Dark appearance", 17)
+    desktop.toggle(mut v, "theme", "Dark mode", state.dark)
+    desktop.spacer(mut v, "gap", 0, 0)
+    desktop.button(mut v, "reset", "Reset list")
+    desktop.size(mut v, 104, 32)
+    desktop.shortcut(mut v, "r")
+    desktop.button(mut v, "clear", "Clear packed")
+    desktop.size(mut v, 128, 32)
+    desktop.disabled(mut v, done == 0)
+    desktop.end(mut v)
+    desktop.end(mut v)
+}

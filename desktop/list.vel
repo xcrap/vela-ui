@@ -1,0 +1,28 @@
+import desktop
+import window
+
+const total = 10000
+const rowHeight = 32
+
+fn main() {
+    window.open("Virtual list", 380, 440)?
+    checks = dict()
+    offset = 0
+    while true {
+        v = stringVector()
+        desktop.column(mut v, "root", 12, 20)
+        desktop.title(mut v, "title", "10,000 rows", 22)
+        rows = desktop.list(mut v, "list", total, rowHeight, window.height() - 84, offset)?
+        for i in rows.first..rows.limit {
+            key = "row" + text(i)
+            desktop.checkbox(mut v, key, "Row " + text(i + 1), checks[key] == 1)
+            desktop.size(mut v, 0, rowHeight)
+        }
+        desktop.endList(mut v, "list", rows)
+        desktop.end(mut v)
+        e = window.next(v)?
+        if e.action == desktop.Action.Close { break }
+        if e.action == desktop.Action.Scroll { offset = e.number }
+        if e.action == desktop.Action.Change { checks[e.key] = e.number }
+    }
+}

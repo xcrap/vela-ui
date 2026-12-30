@@ -1,0 +1,28 @@
+import desktop
+import window
+
+fn draw(mut v: stringVector, count: u64) {
+    desktop.column(mut v, "root", 14, 22)
+    desktop.title(mut v, "count", "Count " + text(count), 28)
+    desktop.row(mut v, "actions", 8)
+    desktop.primary(mut v, "add", "Add one")
+    desktop.shortcut(mut v, "return")
+    desktop.button(mut v, "reset", "Reset")
+    desktop.shortcut(mut v, "r")
+    desktop.disabled(mut v, count == 0)
+    desktop.end(mut v)
+    desktop.end(mut v)
+}
+
+fn main() {
+    window.open("Counter", 320, 132)?
+    count = 0
+    while true {
+        v = stringVector()
+        draw(mut v, count)
+        message = window.next(v)?
+        if message.action == desktop.Action.Close { break }
+        if message.key == "add" { count = count + 1 }
+        if message.key == "reset" { count = 0 }
+    }
+}

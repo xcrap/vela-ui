@@ -1,0 +1,80 @@
+import desktop
+import window
+import motion
+
+fn picture(position: f64) -> string {
+    x = u64(position)
+    if x < 54 { x = 54 }
+    if x > 946 { x = 946 }
+    result = desktop.polygon("112B32", "0 0 1000 0 1000 1000 0 1000")
+    for i in 1..20 {
+        line = text(i * 50)
+        result = result + desktop.stroke("1F3B44", line + " 0 " + line + " 1000")
+    }
+    result = result + desktop.stroke("618086", "85 500 915 500")
+    result = result + desktop.stroke("93C7BC", "250 370 250 630")
+    result = result + desktop.stroke("93C7BC", "750 370 750 630")
+    result = result + desktop.ellipse("246B65", x - 49, 314, 98, 372)
+    result = result + desktop.ellipse("78EACE", x - 39, 352, 78, 296)
+    return result + desktop.ellipse("BDF6EA", x - 21, 403, 17, 64)
+}
+
+fn draw(mut v: stringVector, spring: motion.Spring, speed: u64, mode: u64, note: string, running: bool) {
+    desktop.column(mut v, "root", 14, 24)
+    desktop.row(mut v, "header", 12)
+    desktop.title(mut v, "title", "Spring lab", 26)
+    if running { desktop.spinner(mut v, "busy", "In motion") }
+    desktop.end(mut v)
+    desktop.canvas(mut v, "preview", "Spring at " + text(u64(spring.position)), picture(spring.position), 120)
+    desktop.grid(mut v, "targets", 2, 10)
+    desktop.button(mut v, "left", "Move left")
+    desktop.shortcut(mut v, "l")
+    desktop.primary(mut v, "right", "Move right")
+    desktop.shortcut(mut v, "r")
+    desktop.end(mut v)
+    desktop.row(mut v, "controls", 18)
+    desktop.column(mut v, "period", 3, 0)
+    desktop.caption(mut v, "delay", "Response   " + text(200 + speed * 8) + " ms")
+    desktop.slider(mut v, "speed", "Response", speed)
+    desktop.end(mut v)
+    desktop.column(mut v, "damping", 3, 0)
+    desktop.caption(mut v, "dampingLabel", "Damping")
+    desktop.select(mut v, "mode", "Critical\nSmooth\nBouncy", mode)
+    desktop.end(mut v)
+    desktop.end(mut v)
+    desktop.divider(mut v, "divider")
+    desktop.caption(mut v, "noteLabel", "Observations")
+    desktop.editor(mut v, "notes", "Observations", note, desktop.grow)
+    desktop.end(mut v)
+}
+
+fn main() {
+    window.open("Spring lab", 504, 476)?
+    target = 250.0
+    spring = motion.rest(target)
+    speed = 35
+    mode = 1
+    note = "Change the damping, then reverse direction mid-flight."
+    previous = window.milliseconds()
+    while true {
+        running = spring.position != target || spring.velocity != 0.0
+        v = stringVector()
+        draw(mut v, spring, speed, mode, note, running)
+        if running { window.after("tick", 16) }
+        e = window.next(v)?
+        if e.action == desktop.Action.Close { break }
+        now = window.milliseconds()
+        elapsed = now - previous
+        previous = now
+        if !running { elapsed = 0 }
+        if e.key == "left" { target = 250.0 }
+        if e.key == "right" { target = 750.0 }
+        if e.key == "speed" { speed = e.number }
+        if e.key == "mode" { mode = e.number }
+        if e.key == "notes" { note = e.value }
+        damping = 1.0
+        if mode == 1 { damping = 0.75 }
+        if mode == 2 { damping = 0.35 }
+        spring = motion.advance(spring, target, elapsed, 200 + speed * 8, damping, window.reducedMotion())
+    }
+}
