@@ -26,9 +26,10 @@ jobs:
       - name: Exercise Qt widgets and Vulkan texture composition
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y xvfb xauth libegl1 libxcb-cursor0 libxkbcommon-x11-0 mesa-vulkan-drivers
+          sudo apt-get install -y xvfb xauth libegl1 libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 libxcb-randr0 libxcb-sync1 libxcb-xfixes0 libxcb-render0 libvulkan1 mesa-vulkan-drivers
           python3 -m pip install PySide6-Essentials==6.12.1
           python3 -B packages/vela-ui/tests/qt_host.py
+          ldd "$(python3 -c 'from PySide6.QtCore import QLibraryInfo; print(QLibraryInfo.path(QLibraryInfo.LibraryPath.PluginsPath))')/platforms/libqxcb.so"
           VELA_QT_GPU=Vulkan xvfb-run -a python3 -B packages/vela-ui/tests/texture.py
 
   windows:
@@ -39,6 +40,7 @@ jobs:
           persist-credentials: false
       - name: Check Windows widgets and Direct3D texture composition
         env:
+          QT_LOGGING_RULES: "qt.rhi.*=true;qt.qpa.backingstore=true"
           VELA_QT_GPU: Direct3D12
           QT_D3D_PREFER_SOFTWARE_RENDERER: "1"
         run: |
