@@ -77,3 +77,8 @@ fn request(mut slots: dict, mut words: vector, next: Phase) {
     result = phase(pending(slots, words), next)
     words[slots["phase"]] = u64(result)
 }
+fn squircle(mut v: stringVector, radius: u64) {
+    desktop.radius(mut v, radius)
+    desktop.style(mut v, "curve", "continuous")
+}
+fn capsule(mut v: stringVector) { desktop.style(mut v, "curve", "capsule") }

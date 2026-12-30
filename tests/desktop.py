@@ -198,6 +198,10 @@ class Native(unittest.TestCase):
         frames = json.loads(trace.read_text())
         self.assertEqual(frames[-1]["clock"], 500)
         self.assertEqual(frames[-1]["created"], 0)
+        self.assertGreater(frames[0]["liveBytes"], 0)
+        self.assertGreater(frames[0]["liveBlocks"], 0)
+        self.assertGreater(frames[0]["semanticBytes"], 0)
+        self.assertEqual(frames[-1]["semanticBytes"], 0)
         self.assertTrue(any("title" in frame["composition"] for frame in frames))
         self.assertFalse(frames[-1]["composition"])
         nodes = {item["key"]:item for item in json.loads(semantics.read_text())}

@@ -25,7 +25,7 @@
     NSDictionary *texture = image ? host.resources[image] : nil;
     NSData *vertices = geometry[@"vertices"];
     if (mesh && !vertices) return @"missing vertex buffer";
-    if (image && !texture[@"pixels"]) return @"missing texture";
+    if (image && !texture[@"pixels"] && !texture[@"sampled"]) return @"missing texture";
     if (mesh) source = image ? @"textured" : @"triangles";
     CGFloat scale = self.window.backingScaleFactor ?: 1;
     if (![_source isEqual:source]) {
@@ -68,12 +68,13 @@
         _size = NSZeroSize;
     } else if (NSEqualSizes(_size,self.bounds.size) && _geometry == geometry && _texture == texture && _scale == scale) return nil;
     id<MTLBuffer> buffer = nil;
-    id<MTLTexture> sampled = nil;
+    id<MTLTexture> sampled = texture[@"sampled"];
+    if (sampled && sampled.device != _device) return @"texture belongs to another device";
     if (vertices) {
         buffer = [_device newBufferWithBytes:vertices.bytes length:vertices.length options:MTLResourceStorageModeShared];
         if (!buffer) return @"mesh allocation failed";
     }
-    if (texture) {
+    if (texture && !sampled) {
         NSUInteger tw = [texture[@"w"] unsignedIntegerValue], th = [texture[@"h"] unsignedIntegerValue];
         MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
                                                                                     width:tw height:th mipmapped:NO];

@@ -38,6 +38,7 @@ typedef NS_ENUM(NSUInteger, VUIAction) {
 @property NSEventModifierFlags modifiers;
 @property NSMutableDictionary *cache, *metrics, *resources, *symbols;
 @property NSMutableArray *timeline;
+@property NSDictionary *priorSemantics;
 @property uint64_t testClock;
 @property NSUInteger changedRoles, createdViews, frameUpdates;
 @property NSInteger motionPolicy, quitPolicy;
@@ -95,6 +96,7 @@ vx_result VUIString(NSString *value);
 @interface VUIHost (Snapshot)
 - (NSString *)prepareSnapshot;
 - (NSString *)stepSnapshot;
+- (NSDictionary *)semanticMap;
 @end
 
 NSColor *VUIColor(NSString *value);
@@ -132,6 +134,10 @@ vx_result VUITerminalCommand(NSString *op, NSString *key, NSString *value);
 vx_result VUIPlatform(NSString *op, NSString *key, NSString *value);
 
 vx_result VUIExtras(NSString *op, NSString *key, NSString *value);
+@protocol MTLTexture;
+// Bind a shader-readable texture on the UI thread after its producer completes.
+// Rebind after an in-place update so retained surfaces render the new content.
+BOOL VUIBindTexture(NSString *key, id<MTLTexture> texture);
 vx_result VUIResource(NSString *op, NSString *key, NSString *value);
 vx_result VUITextOperation(NSString *op, NSString *key, NSString *value);
 NSFont *VUIFont(CGFloat size, NSString *face);

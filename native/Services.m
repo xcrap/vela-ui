@@ -40,7 +40,7 @@ static vx_result effect(NSString *op, NSString *key, NSString *value) {
     NSWindow *window = host.window;
     NSView *view = host.views[key];
     VUIHost *owner = host;
-    if ([op hasPrefix:@"shader."] || [op isEqual:@"resource.release"] || [op isEqual:@"symbols"])
+    if ([op hasPrefix:@"shader."] || [op hasPrefix:@"resource."] || [op isEqual:@"symbols"])
         return VUIResource(op,key,value);
     if ([op isEqual:@"displays"]) {
         NSMutableArray *screens = [NSMutableArray new];

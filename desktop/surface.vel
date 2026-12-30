@@ -28,6 +28,7 @@ fn pixels(key: string, width: u64, height: u64, data: u8[]) -> Result {
     if width == 0 || height == 0 || width > 8192 || height > 8192 || width*height*4 != data.len { return failure("invalid RGBA image") }
     return uiUpload(key, width, height, data)
 }
+fn prepare(texture: string, image: string) -> Result { return window.uiService("resource.prepare", texture, image) }
 fn release(key: string) -> Result { return window.uiService("resource.release", key, "") }
 fn image(mut v: stringVector, key: string, handle: string, title: string, w: u64, h: u64) {
     desktop.image(mut v, key, handle, title, w, h)

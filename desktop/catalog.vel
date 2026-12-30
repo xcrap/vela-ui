@@ -3,6 +3,7 @@ import controls
 import textstyle
 import animation
 import keyboard
+import services
 import kit
 import path
 import notice
@@ -43,6 +44,9 @@ fn main() {
     enabled = true
     tab = 0
     status = "Draft"
+    prior = stringVector()
+    frames = vector()
+    phase = animation.Phase.Rebuild
     while true {
         v = stringVector()
         desktop.stack(mut v, "app")
@@ -84,7 +88,10 @@ fn main() {
         desktop.end(mut v)
         controls.options(mut v, "task", items, disabled, menu, controls.Placement(24, 201, window.width()-48), p)
         desktop.end(mut v)
-        e = window.next(v)?
+        e = services.nextFrame(v, phase, mut prior, mut frames)?
+        phase = animation.Phase.Paint
+        if e.action == desktop.Action.Resize { phase = animation.Phase.Layout }
+        if e.key == "tab/0" || e.key == "tab/1" { phase = animation.Phase.Rebuild }
         if e.action == desktop.Action.Close { break }
         if e.key == "tab/0" { tab = 0 }
         if e.key == "tab/1" { tab = 1 }

@@ -1,4 +1,5 @@
 import window
+import animation
 import flow
 import desktop
 
@@ -64,4 +65,17 @@ fn measureLabel(mut v: stringVector, key: string, label: string, points: u64) ->
     desktop.font(mut v, points, "normal")
     desktop.size(mut v, desktop.number(width) + 2, points + 8)
     return success("")
+}
+// Public: Call on transitions between idle and active, or when the rate
+// changes. An active scene uses the host display clock.
+fn pace(key: string, fps: u64, phase: animation.Phase) -> Result {
+    if phase == animation.Phase.Idle { return window.cancel(key) }
+    if fps == 0 || fps > 240 { return failure("expected 1 to 240 frames per second") }
+    return window.frame(key, fps)
+}
+fn nextFrame(v: stringVector, phase: animation.Phase, mut previous: stringVector, mut frames: vector) -> Result<desktop.Event> {
+    if phase == animation.Phase.Idle && frames.len != 0 { return window.wait() }
+    if phase == animation.Phase.Layout || phase == animation.Phase.Rebuild { clear(mut previous) }
+    if phase == animation.Phase.Rebuild { clear(mut frames) }
+    return window.nextCached(v, mut previous, mut frames)
 }

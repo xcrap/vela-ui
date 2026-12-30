@@ -137,6 +137,8 @@ NSString *VUIStyle(NSView *view, NSDictionary *s, BOOL animate) {
     view.layer.borderWidth = edge ? 1 : 0;
     view.layer.borderColor = edge.CGColor;
     if (s[@"radius"]) view.layer.cornerRadius = [s[@"radius"] doubleValue];
+    view.layer.cornerCurve = [s[@"curve"] isEqual:@"continuous"] ? kCACornerCurveContinuous : kCACornerCurveCircular;
+    if ([s[@"curve"] isEqual:@"capsule"]) view.layer.cornerRadius = MIN(NSWidth(view.bounds),NSHeight(view.bounds))/2;
     if ([view isKindOfClass:VUIGroup.class] || [view isKindOfClass:NSImageView.class])
         view.layer.masksToBounds = [s[@"clip"] boolValue];
     if ([view isKindOfClass:NSScrollView.class] && s[@"bounce"]) {

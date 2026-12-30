@@ -1,4 +1,5 @@
 #import "Host.h"
+#import <malloc/malloc.h>
 
 VUIHost *host;
 NSMutableDictionary<NSString *, VUIHost *> *windows;
@@ -320,6 +321,21 @@ void vx_ext_uiPresent(void) {
         @"focus":host.focused, @"action":@(reason), @"key":host.current[1] ?: @"",
         @"hover":host.hovered.identifier ?: @"", @"pressed":host.capture.identifier ?: @""} mutableCopy];
     if (host.trace) {
+        // Sample before encoding the trace itself. These are live process
+        // allocations in the default zone, not the sum of all malloc calls.
+        malloc_statistics_t memory = {0};
+        malloc_zone_statistics(malloc_default_zone(),&memory);
+        sample[@"liveBytes"] = @(memory.size_in_use);
+        sample[@"liveBlocks"] = @(memory.blocks_in_use);
+        NSDictionary *current = host.semanticMap;
+        NSMutableDictionary *delta = [NSMutableDictionary new];
+        for (NSString *key in current)
+            if (![current[key] isEqual:host.priorSemantics[key]]) delta[key] = current[key];
+        for (NSString *key in host.priorSemantics)
+            if (!current[key]) delta[key] = NSNull.null;
+        host.priorSemantics = current;
+        sample[@"semanticUpdates"] = @(delta.count);
+        sample[@"semanticBytes"] = @(delta.count ? [NSJSONSerialization dataWithJSONObject:delta options:0 error:nil].length : 0);
         NSMutableDictionary *scrolls = [NSMutableDictionary new];
         for (NSString *key in host.views) {
             NSView *view = host.views[key];

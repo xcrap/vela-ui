@@ -187,18 +187,7 @@
         if (![frames writeToFile:self.trace atomically:YES]) return @"could not write trace";
     }
     if (self.semantics) {
-        NSMutableArray *nodes = [NSMutableArray new];
-        NSDictionary *tree = self.inspect;
-        for (NSString *key in tree) {
-            NSDictionary *info = tree[key];
-            if ([info[@"hidden"] boolValue] || [info[@"blocked"] boolValue] || self.styles[key][@"decorative"]) continue;
-            if ([info[@"role"] isEqual:@"AXUnknown"] && ![info[@"label"] length]) continue;
-            [nodes addObject:@{@"key":key,@"parent":info[@"parent"],@"role":info[@"role"],@"label":info[@"label"],
-               @"focus":info[@"focused"],@"level":self.styles[key][@"level"] ?: @"",
-               @"locale":self.styles[key][@"locale"] ?: @"",@"order":@([self.styles[key][@"order"] integerValue]),
-               @"enabled":info[@"enabled"] ?: @YES,@"selected":info[@"state"] ?: self.styles[key][@"selected"] ?: @0,
-               @"frame":info[@"frame"]}];
-        }
+        NSMutableArray *nodes = self.semanticMap.allValues.mutableCopy;
         [nodes sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b){
             NSComparisonResult r = [a[@"order"] compare:b[@"order"]];
             if (r == 0) r = [a[@"frame"][1] compare:b[@"frame"][1]];
@@ -210,6 +199,24 @@
     }
     self.closed = YES;
     return nil;
+}
+- (NSDictionary *)semanticMap {
+    NSMutableDictionary *nodes = [NSMutableDictionary new];
+    NSDictionary *tree = self.inspect;
+    for (NSString *key in tree) {
+        NSDictionary *info = tree[key];
+        if ([info[@"hidden"] boolValue] || [info[@"blocked"] boolValue] || self.styles[key][@"decorative"]) continue;
+        if ([info[@"role"] isEqual:@"AXUnknown"] && ![info[@"label"] length]) continue;
+        id value = info[@"value"] ?: @"";
+        if ([self.kinds[key] isEqual:@"password"]) value = @"";
+        nodes[key] = @{@"key":key,@"parent":info[@"parent"],@"role":info[@"role"],@"label":info[@"label"],
+           @"focus":info[@"focused"],@"level":self.styles[key][@"level"] ?: @"",
+           @"locale":self.styles[key][@"locale"] ?: @"",@"order":@([self.styles[key][@"order"] integerValue]),
+           @"enabled":info[@"enabled"] ?: @YES,@"selected":info[@"state"] ?: self.styles[key][@"selected"] ?: @0,
+           @"expanded":self.styles[key][@"expanded"] ?: @"", @"value":value,
+           @"frame":info[@"frame"]};
+    }
+    return nodes;
 }
 @end
 

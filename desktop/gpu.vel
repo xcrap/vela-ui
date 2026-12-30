@@ -12,6 +12,7 @@ fn main() {
     surface.mesh("triangle", data)?
     pixel = [10, 123, 108, 255]
     surface.pixels("swatch", 1, 1, pixel)?
+    surface.prepare("sampled", "swatch")?
     warm = false
     while true {
         v = stringVector()
@@ -20,7 +21,7 @@ fn main() {
         if warm { source = "fragment float4 paint(Pixel p [[stage_in]]) { return float4(1,0.4+p.uv.x*0.5,p.uv.y*0.5,1); }" }
         path.shader(mut v, "shader", "Metal gradient", source, desktop.grow)
         desktop.row(mut v, "surfaces", 12)
-        surface.triangles(mut v, "mesh", "Textured triangle", "triangle", "swatch", 64)
+        surface.triangles(mut v, "mesh", "Textured triangle", "triangle", "sampled", 64)
         surface.image(mut v, "sample", "swatch", "Texture", 64, 64)
         desktop.end(mut v)
         desktop.row(mut v, "actions", 8)
@@ -37,14 +38,17 @@ fn main() {
             surface.reload("shader", source)?
             status = surface.status("shader")?
             if status != "ready" { fail("reload failed") }
+            surface.release("sampled")?
             surface.release("swatch")?
             surface.pixels("swatch", 1, 1, pixel)?
+            surface.prepare("sampled", "swatch")?
         }
         if e.key == "swap" {
             warm = !warm
             if warm { pixel[0] = 235 }
             else { pixel[0] = 10 }
             surface.pixels("swatch", 1, 1, pixel)?
+            surface.prepare("sampled", "swatch")?
         }
     }
 }
