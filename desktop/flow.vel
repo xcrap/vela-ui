@@ -1,0 +1,52 @@
+import desktop
+
+// Public: Resolve a scoped event to a checked application enum value.
+// Bind to u64(MyMessage.Case), then convert the result back to MyMessage.
+fn bind(mut bindings: dict, key: string, kind: desktop.Action, message: u64) {
+    id = text(u64(kind)) + ":" + key
+    if hasKey(bindings, id) { fail("duplicate event binding " + key) }
+    bindings[id] = message
+}
+fn message(bindings: dict, e: desktop.Event, fallback: u64) -> u64 {
+    id = text(u64(e.action)) + ":" + e.key
+    if hasKey(bindings, id) { return bindings[id] }
+    return fallback
+}
+
+enum Effect { Focus, Delay, Cancel, Announce, Send, Frame }
+fn queue(mut commands: stringVector, kind: Effect, key: string, value: string) {
+    push(mut commands, text(u64(kind)))
+    push(mut commands, key)
+    push(mut commands, value)
+}
+
+// Public: Request tickets invalidate late replies without retaining a view.
+fn issue(mut tickets: dict, key: string) -> u64 {
+    tickets[key] = tickets[key] + 1
+    return tickets[key]
+}
+fn accept(mut tickets: dict, key: string, ticket: u64) -> bool {
+    if ticket == 0 || tickets[key] != ticket { return false }
+    tickets[key] = ticket + 1
+    return true
+}
+
+// Newest at the beginning, oldest at the end. A toast owns its own undo ID.
+fn notify(mut messages: stringVector, id: string, label: string) {
+    push(mut messages, "")
+    push(mut messages, "")
+    n = messages.len
+    while n > 2 {
+        messages[n - 1] = messages[n - 3]
+        messages[n - 2] = messages[n - 4]
+        n = n - 2
+    }
+    messages[0] = id
+    messages[1] = label
+}
+fn dismiss(mut messages: stringVector) {
+    if messages.len >= 2 {
+        pop(mut messages)
+        pop(mut messages)
+    }
+}

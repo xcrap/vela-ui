@@ -12,7 +12,7 @@ extern fn uiAfter(key: string, milliseconds: u64)
 extern fn uiFullscreen()
 extern fn uiQuit()
 extern fn uiBegin()
-extern fn uiMount(kind: string, key: string, parent: string, label: string, value: string, x: u64, y: u64, w: u64, h: u64, content: u64, tint: string, fill: string, shortcut: string, tip: string, disabled: string) -> Result
+extern fn uiMount(kind: string, key: string, parent: string, label: string, value: string, x: u64, y: u64, w: u64, h: u64, content: u64, tint: string, fill: string, shortcut: string, tip: string, disabled: string, options: string) -> Result
 extern fn uiWait() -> Result<u64>
 extern fn uiKey() -> Result
 extern fn uiValue() -> Result
@@ -27,11 +27,16 @@ fn after(key: string, milliseconds: u64) { uiAfter(key, milliseconds) }
 fn fullscreen() { uiFullscreen() }
 fn quit() { uiQuit() }
 
-// Public: Wait for an action after presenting the frame. Reuse an existing
-// stringVector by clearing it before the next draw.
-fn next(v: stringVector) -> Result<desktop.Event> {
+extern fn uiPresent()
+
+// Public: Submit a view independently of wait when presenting several windows.
+fn show(v: stringVector) -> Result {
     frames = vector()
     layout.compute(v, width(), height(), mut frames)?
+    return mount(v, frames)
+}
+
+fn mount(v: stringVector, frames: vector) -> Result {
     uiBegin()
     for i in 0..(v.len / desktop.stride) {
         a = i * desktop.stride
@@ -42,8 +47,26 @@ fn next(v: stringVector) -> Result<desktop.Event> {
         uiMount(v[a], v[a + desktop.id], parent, v[a + desktop.name], v[a + desktop.data],
             frames[b + layout.x], frames[b + layout.y], frames[b + layout.w], frames[b + layout.h],
             frames[b + layout.natural], v[a + desktop.tint], v[a + desktop.fill],
-            v[a + desktop.hotkey], v[a + desktop.hint], v[a + desktop.inactive])?
+            v[a + desktop.hotkey], v[a + desktop.hint], v[a + desktop.inactive], v[a + desktop.options])?
     }
+    uiPresent()
+    return success("")
+}
+
+// Public: Keep the previous description and frames in caller-owned buffers.
+// Use a separate pair for each window. Layout reuse still submits changed text.
+fn nextCached(v: stringVector, mut previous: stringVector, mut frames: vector) -> Result<desktop.Event> {
+    layout.cached(v, width(), height(), mut previous, mut frames)?
+    mount(v, frames)?
+    return wait()
+}
+
+fn next(v: stringVector) -> Result<desktop.Event> {
+    show(v)?
+    return wait()
+}
+
+fn wait() -> Result<desktop.Event> {
     action = uiWait()?
     if action >= desktop.Action.len { return failure("unknown window action") }
     key = uiKey()?
@@ -55,3 +78,22 @@ extern fn uiClock() -> u64
 extern fn uiReduced() -> u64
 fn milliseconds() -> u64 { return uiClock() }
 fn reducedMotion() -> bool { return uiReduced() != 0 }
+enum Kind { Document, Panel, Hud }
+extern fn uiCreate(name: string, title: string, w: u64, h: u64, kind: u64) -> Result
+extern fn uiService(operation: string, key: string, value: string) -> Result
+// Public: Create or select a window before show. wait selects the window
+// that produced the event. Close is delivered once for each window.
+fn create(name: string, title: string, w: u64, h: u64, kind: Kind) -> Result {
+    return uiCreate(name, title, w, h, u64(kind))
+}
+fn select(name: string) -> Result { return uiService("select", name, "") }
+fn current() -> Result { return uiService("current", "", "") }
+fn bind(chord: string, key: string) -> Result { return uiService("bind", chord, key) }
+fn scrollTo(key: string, offset: u64) -> Result { return uiService("scroll", key, text(offset)) }
+fn announce(message: string) -> Result { return uiService("announce", "", message) }
+fn cancel(key: string) -> Result { return uiService("cancel", key, "") }
+fn load(key: string) -> Result { return uiService("load", key, "") }
+fn save(key: string, value: string) -> Result { return uiService("save", key, value) }
+fn frame(key: string, fps: u64) -> Result { return uiService("frame", key, text(fps)) }
+fn capture(path: string) -> Result { return uiService("capture", path, "") }
+fn inspect() -> Result { return uiService("inspect", "", "") }

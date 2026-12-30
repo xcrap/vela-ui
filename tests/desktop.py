@@ -13,10 +13,32 @@ UI = PACKAGE / "ui"
 
 
 def run(*command, check=True):
-    return subprocess.run(command, cwd=ROOT, capture_output=True, check=check, timeout=90, text=True)
+    return subprocess.run(command, cwd=ROOT, capture_output=True, check=check, timeout=180, text=True)
 
 
 class Portable(unittest.TestCase):
+    def test_components(self):
+        output = run(ROOT / "vela", "run", DESKTOP / "features.vel")
+        self.assertIn("component checks passed", output.stdout)
+
+    def test_portable_stream(self):
+        actions = [
+            dict(action=4, width=390, height=800),
+            dict(action=0, key="new"),
+            dict(action=1, key="title", value="Lagoa 🌊: north"),
+            dict(action=0, key="confirm"),
+        ]
+        with tempfile.TemporaryDirectory() as output:
+            path = Path(output) / "actions.json"
+            path.write_text(json.dumps(actions))
+            result = run(UI, "replay", DESKTOP / "admin.vel", "--steps", path)
+            state = json.loads(result.stdout)
+            self.assertEqual(state["width"], 390)
+            nodes = {item["key"]: item for item in state["nodes"]}
+            self.assertIn("navigation", nodes)
+            self.assertNotIn("rail", nodes)
+            self.assertEqual(nodes["edit.19"]["title"], "Lagoa 🌊: north")
+
     def test_vela(self):
         output = run(ROOT / "vela", "run", DESKTOP / "desktop_test.vel")
         self.assertIn("layout, input and motion passed", output.stdout)
@@ -29,7 +51,7 @@ class Native(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
         cls.folder = Path(tmp.name)
-        for app in ("counter", "checklist", "gallery", "list"):
+        for app in ("counter", "checklist", "gallery", "list", "admin", "widgets", "gpu", "multi", "sections"):
             run(UI, "build", DESKTOP / (app + ".vel"), "-o", cls.folder / app)
 
     def replay(self, app, steps, error=None):
@@ -90,6 +112,13 @@ class Native(unittest.TestCase):
         self.assertEqual(tree["preview"]["label"], "Spring at 750")
         self.replay("gallery", [{"key": "mode", "value": "3"}], "invalid choice")
 
+    def test_sections(self):
+        tree = self.replay("sections", [{"key": "list", "value": "800"}, {"key": "track.20.expand"}])
+        self.assertEqual(tree["heading"]["value"], "Session 2")
+        self.assertEqual(tree["track.20"]["frame"][1:], [52, 410, 72])
+        self.assertIn("track.20.info", tree)
+        self.assertNotIn("track.0", tree)
+
     def test_virtual_list(self):
         jump = {"key": "list", "value": "32000"}
         tree = self.replay("list", [jump, {"key": "row1000"}, {"key": "list", "value": "0"}, jump])
@@ -97,6 +126,120 @@ class Native(unittest.TestCase):
         self.assertEqual(tree["row1000"]["frame"][1], tree["list"]["frame"][1])
         self.assertNotIn("row0", tree)
         self.assertLessEqual(sum(name.startswith("row") for name in tree), 14)
+
+    def test_admin_selection(self):
+        steps = [{"key": "check.0"}, {"key": "selectAll"}, {"key": "check.2"},
+                 {"key": "page.next"}, {"key": "bulk"}, {"key": "confirm"}]
+        tree = self.replay("admin", steps)
+        self.assertEqual(tree["notice.message"]["value"], "Archived 17")
+        self.assertIn("edit.2", tree)
+        self.assertEqual(tree["page.total"]["value"], "1–1 of 1")
+        tree = self.replay("admin", steps + [{"key": "notice.undo"}])
+        self.assertEqual(tree["page.total"]["value"], "1–8 of 18")
+        self.assertNotIn("notice.undo", tree)
+        tree = self.replay("admin", [{"key": "page.all"}, {"key": "page.next"}, {"key": "check.9"},
+            {"key": "sort.0"}])
+        self.assertEqual(tree["selection"]["value"], "9 selected")
+
+    def test_admin_editor_and_modal(self):
+        tree = self.replay("admin", [{"shortcut": "n"}])
+        self.assertTrue(tree["title"]["focused"])
+        self.assertNotIn("title.error", tree)
+        self.assertTrue(tree["stories"]["blocked"])
+        self.assertFalse(tree["confirm"]["enabled"])
+        self.replay("admin", [{"key": "new"}, {"key": "columns"}], "blocked by modal")
+        title = "Açores 🌿"
+        steps = [{"key": "new"}, {"key": "title", "value": title}, {"key": "author", "value": "2"},
+                 {"key": "topic", "value": "3"}, {"key": "status", "value": "1"}, {"key": "confirm"}]
+        tree = self.replay("admin", steps)
+        self.assertEqual(tree["edit.19"]["label"], title)
+        self.assertEqual(tree["story.19.status"]["value"], "In review")
+        self.assertEqual(tree["story.19.writer"]["value"], "Rita Lopes")
+        tree = self.replay("admin", steps + [{"key":"open.19"}, {"key":"title","value":"No"},
+                                             {"shortcut":"escape"}])
+        self.assertEqual(tree["edit.19"]["label"],title)
+        self.assertNotIn("dialog",tree)
+
+    def test_commands_and_validation(self):
+        tree = self.replay("admin", [{"shortcut": "k"}, {"key": "command", "value": "over", "submit": True}])
+        self.assertIn("stats.1", tree)
+        tree = self.replay("admin", [{"key": "new"}, {"key": "title", "value": "  "}])
+        self.assertFalse(tree["confirm"]["enabled"])
+        self.assertIn("title.error", tree)
+        tree = self.replay("admin", [{"key": "search", "value": "joao"}])
+        self.assertEqual(tree["page.total"]["value"], "1–4 of 4")
+
+    def test_queries_and_preferences(self):
+        tree = self.replay("admin", [{"key": "filter", "value": "2"}, {"key": "saveView"},
+            {"key": "title", "value": "Editorial"}, {"key":"confirm"}, {"key":"stories"}, {"key":"saved"},
+            {"key":"columns"}, {"key":"col.2"}, {"key":"cancel"}])
+        self.assertEqual(tree["page.total"]["value"], "1–5 of 5")
+        self.assertNotIn("sort.2",tree)
+        self.assertEqual(tree["saved"]["label"],"Editorial")
+        self.assertEqual(tree["filter"]["value"],2)
+        tree = self.replay("admin", [{"key": "search", "value": "nonexistent"}])
+        self.assertIn("empty", tree)
+        self.assertTrue(tree["page.next"]["enabled"] is False)
+        tree = self.replay("admin", [{"key":"overview"}, {"key":"stats.1"}])
+        self.assertEqual(tree["filter"]["value"],2)
+        self.replay("admin", [{"key":"filter","value":"20"}], "invalid menu item")
+
+    def test_inspection(self):
+        tree = self.replay("admin", [{"shortcut":"k"}, {"key":"command","value":"sett"},
+                                       {"key":"cmd.settings"}, {"key":"dark"}, {"shortcut":"escape"}])
+        self.assertEqual(tree["root"]["fill"], "1C2228")
+        path = self.folder / "audit.json"
+        path.write_text(json.dumps(tree))
+        self.assertEqual(json.loads(run(UI, "audit", path, "--strict").stdout), [])
+        self.assertEqual(tree["filter"]["role"], "AXPopUpButton")
+        self.assertEqual(tree["columns"]["role"], "AXButton")
+        self.assertEqual(tree["search"]["role"], "AXTextField")
+        self.assertGreater(tree["page.title"]["sampledContrast"], 4.5)
+        tree["page.title"]["sampledContrast"] = 1.1
+        path.write_text(json.dumps(tree))
+        sampled = run(UI, "audit", path, "--strict", "--pixels", check=False)
+        self.assertEqual(sampled.returncode, 1)
+        self.assertIn("sampled-contrast", sampled.stdout)
+        tree["page.title"]["ink"] = "1C2228"
+        path.write_text(json.dumps(tree))
+        bad = run(UI, "audit", path, "--strict", check=False)
+        self.assertEqual(bad.returncode, 1)
+        self.assertEqual(json.loads(bad.stdout)[0]["issue"], "contrast")
+        tree = self.replay("admin", [{"width":390,"height":844}])
+        self.assertIn("navigation",tree)
+        self.assertNotIn("rail",tree)
+        self.assertLessEqual(sum(tree["new"]["frame"][::2]),390)
+
+    def test_widgets(self):
+        tree = self.replay("widgets", [{"key":"menu","value":"1"},{"key":"amount","value":"49"}])
+        self.assertEqual(tree["amount"]["value"], 50)
+        self.assertEqual(tree["status.detail"]["value"], "Task 2")
+        text = "🍃" * 81
+        tree = self.replay("widgets", [{"key":"tab/1"}, {"key":"right","value":text}])
+        self.assertEqual(tree["left"]["value"],text[:80])
+        tree = self.replay("widgets", [{"key":"tab/2"},{"key":"curve","value":"drag 400 20"}])
+        self.assertEqual(tree["curve"]["dropped"], 0)
+        self.assertEqual(tree["status.detail"]["value"], "drag 400 20")
+
+    def test_surfaces(self):
+        tape = self.folder / "pair.json"
+        tape.write_text('[{"key":"add","window":"tools"},{"key":"add","window":"main"}]')
+        run(self.folder / "multi", "--snapshot", self.folder / "pair.png", "--inspect",
+            self.folder / "pair-tree.json", "--replay", tape)
+        main = json.loads((self.folder / "pair-tree.json").read_text())
+        panel = json.loads((self.folder / "pair-tree.window-2.json").read_text())
+        self.assertEqual(main["count"]["value"], "Document · 2")
+        self.assertEqual(panel["count"]["value"], "Inspector · 2")
+        first = self.folder / "first.png"
+        result = run(self.folder / "gpu", "--snapshot", first, check=False)
+        if "Metal unavailable" in result.stderr:
+            self.skipTest("Metal is unavailable on this host")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        replay = self.folder / "shader.json"
+        replay.write_text('[{"key":"swap"}]')
+        last = self.folder / "last.png"
+        run(self.folder / "gpu", "--snapshot", last, "--replay", replay)
+        self.assertNotEqual(first.read_bytes(), last.read_bytes())
 
     def test_app(self):
         output = self.folder / "Test Counter.app"

@@ -1,0 +1,85 @@
+import desktop
+import kit
+import path
+import theme
+import window
+import services
+import document
+
+fn main() {
+    window.open("Vela components", 692, 622)?
+    p = theme.light()
+    window.theme(desktop.Theme.Light)
+    tab = 0
+    expanded = true
+    amount = 25
+    status = "Ready"
+    doc = document.Document("Shared notes", 0)
+    choices = stringVector()
+    push(mut choices, "Controls")
+    push(mut choices, "Writing")
+    push(mut choices, "Drawing")
+    while true {
+        v = stringVector()
+        desktop.column(mut v, "root", 16, 24)
+        desktop.background(mut v, p.paper)
+        desktop.radius(mut v, 0)
+        kit.type(mut v, "title", "Components", 24, "bold", p.ink)
+        kit.tabs(mut v, "tab", choices, tab, p)
+        if tab == 0 {
+            kit.card(mut v, "settings", p)
+            kit.disclosure(mut v, "more", "Publishing workflow", expanded, p)
+            if expanded {
+                kit.menu(mut v, "menu", "Choose a task", "Review\nSchedule\nArchive", p)
+                kit.radios(mut v, "radio", choices, 0)
+                kit.meter(mut v, "meter", "Completion", amount, 60, 85)
+                kit.slider(mut v, "amount", "Completion", f64(amount), 0.0, 100.0, 5.0)
+                kit.counter(mut v, "number", amount, p)
+            }
+            desktop.end(mut v)
+        } else if tab == 1 {
+            kit.rich(mut v, "help", 14, 26)
+            kit.span(mut v, "Shared notes", "bold", p.active)
+            kit.span(mut v, "   Edits appear in both panes.", "normal", p.muted)
+            desktop.editor(mut v, "left", "Notes", doc.value, 104)
+            desktop.limitText(mut v, 80)
+            desktop.editor(mut v, "right", "Second view", doc.value, 104)
+            desktop.limitText(mut v, 80)
+            kit.type(mut v, "rev", "Revision " + text(doc.revision), 13, "digits", p.muted)
+            kit.action(mut v, "select", "Select first character", "", kit.Style.Outline, p)
+        } else {
+            desktop.stack(mut v, "surface")
+            desktop.size(mut v, 0, 248)
+            path.gradient(mut v, "E1F7EE", "EDF0FD")
+            art = path.pen(3.0) + path.cubic(p.accent, "0 820 280 0 640 1000 1000 140")
+            art = art + path.layer(path.alpha(0.7) + path.clip(10, 10, 960, 960) + path.arc("6E79CC", 450, 500, 300, 10, 310))
+            desktop.canvas(mut v, "curve", "Drag over the graph", art, desktop.grow)
+            desktop.pointer(mut v, "crosshair")
+            desktop.end(mut v)
+            kit.skeleton(mut v, "placeholder", 240, 16, p)
+        }
+        desktop.spacer(mut v, "spring", 0, desktop.grow)
+        kit.notice(mut v, "status", "Activity", status, p)
+        desktop.end(mut v)
+        e = window.next(v)?
+        if e.action == desktop.Action.Close { break }
+        for i in 0..3 {
+            if e.key == "tab/" + text(i) || e.key == "radio/" + text(i) { tab = i }
+        }
+        if e.key == "more" { expanded = !expanded }
+        if e.key == "menu" { status = "Task " + text(e.number + 1) }
+        if e.key == "amount" { amount = e.number }
+        if e.key == "left" || e.key == "right" {
+            change = document.difference(doc, e.value)?
+            doc = document.splice(doc, change)?
+        }
+        if e.key == "select" {
+            value = doc.value
+            if value.len > 0 {
+                services.selectText("left", 0, 1)?
+                status = services.selection("left")?
+            }
+        }
+        if e.key == "curve" { status = e.value }
+    }
+}

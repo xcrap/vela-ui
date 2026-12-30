@@ -1,0 +1,67 @@
+import desktop
+import rowindex
+import window
+import kit
+import path
+import theme
+
+// A catalog with a pinned group heading and rows that change height in place.
+fn main() {
+    window.open("Field recordings", 410, 500)?
+    rows = vector()
+    groups = vector()
+    tree = vector()
+    for i in 0..10000 {
+        if i % 20 == 0 { push(mut groups, i) }
+        push(mut rows, 40)
+    }
+    rowindex.build(rows, mut tree)?
+    top = 0
+    p = theme.light()
+    window.theme(desktop.Theme.Light)
+    while true {
+        v = stringVector()
+        desktop.column(mut v, "root", 0, 0)
+        desktop.background(mut v, p.paper)
+        desktop.radius(mut v, 0)
+        section = rowindex.section(tree, groups, top)?
+        desktop.stack(mut v, "pin")
+        desktop.size(mut v, 0, 52)
+        path.material(mut v, "background", path.Material.Sidebar, 52)
+        desktop.row(mut v, "head", 8)
+        desktop.padding(mut v, 18, 0)
+        desktop.size(mut v, 0, 52)
+        kit.type(mut v, "heading", "Session " + text(section + 1), 18, "bold", p.ink)
+        kit.badge(mut v, "count", "20 tracks", p.active, p.wash)
+        desktop.end(mut v)
+        desktop.end(mut v)
+        visible = rowindex.list(mut v, "list", tree, window.height() - 52, top)?
+        for i in visible.first..visible.limit {
+            key = "track." + text(i)
+            desktop.column(mut v, key, 0, 0)
+            desktop.size(mut v, 0, rows[i])
+            kit.disclosure(mut v, key + ".expand", "Recording " + text(i + 1), rows[i] > 40, p)
+            if rows[i] > 40 {
+                kit.type(mut v, key + ".info", "      Session " + text(i / 20 + 1) + "   ·   Stereo   ·   48 kHz", 13, "normal", p.muted)
+            }
+            desktop.end(mut v)
+        }
+        desktop.endList(mut v, "list", visible)
+        desktop.end(mut v)
+        e = window.next(v)?
+        if e.action == desktop.Action.Close { break }
+        if e.action == desktop.Action.Scroll { top = e.number }
+        if e.action == desktop.Action.Click {
+            for i in visible.first..visible.limit {
+                if e.key == "track." + text(i) + ".expand" {
+                    size = 40
+                    if rows[i] == 40 { size = 72 }
+                    adjusted = rowindex.resize(mut tree, i, size, top)?
+                    rows[i] = size
+                    if adjusted != top { window.scrollTo("list", adjusted)? }
+                    top = adjusted
+                }
+            }
+        }
+    }
+}

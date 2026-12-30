@@ -1,0 +1,54 @@
+// Public: Share a document between editors without sharing their selections.
+// Splices use UTF-8 byte offsets and reject stale revisions and split scalars.
+struct Document {
+    value: string
+    revision: u64
+}
+struct Change {
+    revision: u64
+    start: u64
+    stop: u64
+    insert: string
+}
+struct Selection {
+    anchor: u64
+    cursor: u64
+}
+fn boundary(value: string, at: u64) -> bool {
+    return at == value.len || (at < value.len && (value[at] & 192) != 128)
+}
+fn splice(doc: Document, change: Change) -> Result<Document> {
+    if doc.revision != change.revision { return failure("document changed") }
+    if change.start > change.stop || !boundary(doc.value, change.start) || !boundary(doc.value, change.stop) {
+        return failure("invalid UTF-8 edit range")
+    }
+    value = doc.value
+    next = slice(value, 0, change.start)? + change.insert + slice(value, change.stop, value.len)?
+    return success(Document(next, doc.revision + 1))
+}
+fn remap(point: u64, change: Change) -> u64 {
+    if point < change.start { return point }
+    inserted = change.insert
+    if point <= change.stop { return change.start + inserted.len }
+    return point - (change.stop - change.start) + inserted.len
+}
+fn adjust(selection: Selection, change: Change) -> Selection {
+    return Selection(remap(selection.anchor, change), remap(selection.cursor, change))
+}
+fn difference(doc: Document, value: string) -> Result<Change> {
+    before = doc.value
+    start = 0
+    while start < before.len && start < value.len && before[start] == value[start] { start = start + 1 }
+    while start > 0 && !boundary(before, start) { start = start - 1 }
+    a = before.len
+    b = value.len
+    while a > start && b > start && before[a-1] == value[b-1] {
+        a = a - 1
+        b = b - 1
+    }
+    while !boundary(before, a) {
+        a = a + 1
+        b = b + 1
+    }
+    return success(Change(doc.revision, start, a, slice(value, start, b)?))
+}

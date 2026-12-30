@@ -3,7 +3,7 @@
 import scan
 
 enum Theme { System, Light, Dark }
-enum Action { Click, Change, Submit, Timer, Resize, Close, Scroll }
+enum Action { Click, Change, Submit, Timer, Resize, Close, Scroll, Dismiss, Menu, Pointer, Drag, Hover, Wheel, Key, Focus, File, Frame, RequestClose, Wake }
 
 struct Event {
     action: Action
@@ -24,7 +24,7 @@ fn event(action: Action, key: string, value: string) -> Event {
 
 // Compact records shared by the headless layout pass and the window adapter.
 // Text remains a separate string even when it contains punctuation or newlines.
-const stride = 14
+const stride = 27
 const role = 0
 const id = 1
 const name = 2
@@ -39,6 +39,19 @@ const fill = 10
 const hotkey = 11
 const hint = 12
 const inactive = 13
+const options = 14
+const flex = 15
+const alignX = 16
+const alignY = 17
+const reverse = 18
+const insetX = 19
+const insetY = 20
+const padRight = 21
+const padBottom = 22
+const lowWidth = 23
+const highWidth = 24
+const lowHeight = 25
+const highHeight = 26
 const grow = 1000000
 
 fn node(mut v: stringVector, kind: string, key: string, title: string, value: string, w: u64, h: u64) {
@@ -56,6 +69,9 @@ fn node(mut v: stringVector, kind: string, key: string, title: string, value: st
     push(mut v, "")
     push(mut v, "")
     push(mut v, "")
+    push(mut v, "")
+    push(mut v, "1")
+    for slot in 0..11 { push(mut v, "") }
 }
 
 fn set(mut v: stringVector, slot: u64, value: string) {
@@ -200,4 +216,128 @@ fn list(mut v: stringVector, key: string, rows: u64, rowHeight: u64, viewport: u
 fn endList(mut v: stringVector, key: string, rows: Range) {
     spacer(mut v, key + ".below", 0, rows.below)
     end(mut v)
+}
+// Public: Use a locally keyed fragment in more than one place. Both sides of
+// the scope boundary use a slash, so "edit" never catches "editor".
+fn attach(mut v: stringVector, scope: string, branch: stringVector) {
+    if scope == "" || branch.len % stride != 0 { fail("invalid desktop fragment") }
+    for i in 0..branch.len {
+        if i % stride == id && branch[i] != "" { push(mut v, scope + "/" + branch[i]) }
+        else { push(mut v, branch[i]) }
+    }
+}
+
+fn local(e: Event, scope: string) -> Result<Event> {
+    prefix = scope + "/"
+    key = e.key
+    if key.len <= prefix.len || slice(key, 0, prefix.len)? != prefix { return failure("outside scope") }
+    return success(event(e.action, slice(key, prefix.len, key.len)?, e.value))
+}
+
+enum Align { Start, Center, End }
+fn align(mut v: stringVector, x: Align, y: Align) {
+    set(mut v, alignX, text(u64(x)))
+    set(mut v, alignY, text(u64(y)))
+}
+fn padding(mut v: stringVector, x: u64, y: u64) {
+    set(mut v, insetX, text(x))
+    set(mut v, insetY, text(y))
+}
+fn edges(mut v: stringVector, top: u64, right: u64, bottom: u64, left: u64) {
+    padding(mut v, left, top)
+    set(mut v, padRight, text(right))
+    set(mut v, padBottom, text(bottom))
+}
+fn bounds(mut v: stringVector, minW: u64, maxW: u64, minH: u64, maxH: u64) {
+    set(mut v, lowWidth, text(minW))
+    set(mut v, highWidth, text(maxW))
+    set(mut v, lowHeight, text(minH))
+    set(mut v, highHeight, text(maxH))
+}
+fn weight(mut v: stringVector, value: u64) { set(mut v, flex, text(value)) }
+fn ltr(mut v: stringVector) { set(mut v, reverse, "0") }
+fn rtl(mut v: stringVector) { set(mut v, reverse, "1") }
+
+// Only style values use this wire format. User text lives in name and data.
+fn style(mut v: stringVector, property: string, value: string) {
+    if v.len < stride || contains(property, "=") || contains(property, "\n") || contains(value, "\n") {
+        fail("invalid desktop style")
+    }
+    prior = v[v.len - stride + options]
+    set(mut v, options, prior + property + "=" + value + "\n")
+}
+
+fn radius(mut v: stringVector, points: u64) { style(mut v, "radius", text(points)) }
+fn border(mut v: stringVector, color: string) { style(mut v, "border", color) }
+fn font(mut v: stringVector, points: u64, face: string) {
+    style(mut v, "points", text(points))
+    style(mut v, "face", face)
+}
+fn wrap(mut v: stringVector, lines: u64) { style(mut v, "lines", text(lines)) }
+fn limitText(mut v: stringVector, characters: u64) { style(mut v, "limit", text(characters)) }
+fn semantics(mut v: stringVector, roleName: string, description: string) {
+    style(mut v, "role", roleName)
+    style(mut v, "label", description)
+}
+fn animate(mut v: stringVector, duration: u64) { style(mut v, "animate", text(duration)) }
+fn transform(mut v: stringVector, scale: f64, angle: f64, opacity: f64) {
+    style(mut v, "scale", text(scale))
+    style(mut v, "angle", text(angle))
+    style(mut v, "opacity", text(opacity))
+}
+fn pointer(mut v: stringVector, cursor: string) { style(mut v, "pointer", cursor) }
+fn clickable(mut v: stringVector) { style(mut v, "click", "1") }
+
+// Public: Prefix sums preserve row anchors when a measured height changes.
+fn heights(rows: vector, mut offsets: vector) -> Result {
+    clear(mut offsets)
+    sum = 0
+    push(mut offsets, 0)
+    for h in rows {
+        if h == 0 || h >= grow - sum { clear(mut offsets)
+            return failure("invalid list height") }
+        sum = sum + h
+        push(mut offsets, sum)
+    }
+    return success("")
+}
+
+fn rowAt(offsets: vector, point: u64) -> u64 {
+    lo = 0
+    hi = offsets.len
+    while lo + 1 < hi {
+        mid = lo + (hi - lo) / 2
+        if offsets[mid] <= point { lo = mid }
+        else { hi = mid }
+    }
+    return lo
+}
+
+fn anchor(before: vector, after: vector, point: u64) -> u64 {
+    if before.len < 2 || after.len < 2 { return 0 }
+    row = rowAt(before, point)
+    if row >= after.len - 1 { return after[after.len - 1] }
+    inside = point - before[row]
+    if inside >= after[row + 1] - after[row] { return after[row + 1] - 1 }
+    return after[row] + inside
+}
+
+fn variableList(mut v: stringVector, key: string, offsets: vector, viewport: u64, offset: u64) -> Result<Range> {
+    if offsets.len == 0 || viewport == 0 || viewport >= grow { return failure("invalid variable list") }
+    extent = offsets[offsets.len - 1]
+    if extent >= grow { return failure("invalid list extent") }
+    top = 0
+    if extent > viewport {
+        top = offset
+        if top > extent - viewport { top = extent - viewport }
+    }
+    first = rowAt(offsets, top)
+    if first > 0 { first = first - 1 }
+    stop = rowAt(offsets, top + viewport - 1) + 2
+    if stop >= offsets.len { stop = offsets.len - 1 }
+    if offsets[stop] > extent || offsets[first] > offsets[stop] { return failure("invalid offsets") }
+    scroll(mut v, key, 0, viewport)
+    set(mut v, data, "virtual")
+    spacer(mut v, key + ".above", 0, offsets[first])
+    return success(Range(first, stop, extent - offsets[stop]))
 }

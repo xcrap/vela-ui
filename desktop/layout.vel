@@ -2,7 +2,7 @@ import desktop
 
 // One record per instruction. Parent and stop are offsets into frames.
 // Child positions are relative to the parent, including scroll documents.
-const stride = 14
+const stride = 15
 const parent = 0
 const stop = 1
 const width = 2
@@ -17,6 +17,7 @@ const x = 10
 const y = 11
 const w = 12
 const h = 13
+const direction = 14
 
 fn less(a: u64, b: u64) -> u64 {
     if a < b { return a }
@@ -54,6 +55,7 @@ fn indexTree(v: stringVector, mut f: vector) -> Result {
             continue
         }
         if key == "" { return failure("empty key for " + kind) }
+        if contains(key, "\n") { return failure("newline in desktop key") }
         if hasKey(keys, key) { return failure("duplicate desktop key: " + key) }
         keys[key] = 1
         if open.len == 0 && b != 0 { return failure("expected one root, found another at " + key) }
@@ -71,13 +73,26 @@ fn indexTree(v: stringVector, mut f: vector) -> Result {
             if !validDimension(value) { return failure("invalid size at " + key) }
             f[b + width + j] = desktop.number(value)
         }
+        if v[a + desktop.reverse] == "" && b != 0 { f[b + direction] = f[f[b + parent] + direction] }
+        else { f[b + direction] = desktop.number(v[a + desktop.reverse]) }
+        for k in desktop.flex..desktop.stride {
+            entry = v[a + k]
+            if entry != "" && !validDimension(entry) { return failure("invalid layout modifier at " + key) }
+        }
+        for axis in 0..2 {
+            slot = a + desktop.lowWidth + axis * 2
+            if v[slot + 1] != "" && desktop.number(v[slot]) > desktop.number(v[slot + 1]) {
+                return failure("reversed size limits at " + key)
+            }
+        }
+        if desktop.number(v[a + desktop.flex]) == 0 { return failure("zero weight at " + key) }
         if f[b + tracks] == 0 { return failure("expected at least one grid column at " + key) }
         shortcut = v[a + desktop.hotkey]
         if shortcut != "" {
             if hasKey(shortcuts, shortcut) { return failure("duplicate shortcut at " + key) }
             shortcuts[shortcut] = 1
         }
-        if kind == "segments" || kind == "select" {
+        if kind == "segments" || kind == "select" || kind == "choice" {
             choices = v[a + desktop.name]
             items = 1
             for byte in choices {
@@ -109,6 +124,7 @@ fn measure(v: stringVector, mut f: vector, b: u64) {
     while child < f[b + stop] - stride {
         value = f[child + height]
         if value == 0 || value == desktop.grow { value = f[child + natural] }
+        value = constrain(v, child, desktop.lowHeight, value)
         total = total + value
         if peak < value { peak = value }
         child = f[child + stop]
@@ -123,7 +139,28 @@ fn measure(v: stringVector, mut f: vector, b: u64) {
         rows = (rows + cols - 1) / cols
         total = peak * rows
     }
-    f[b + natural] = total + 2 * f[b + pad] + subtract(rows, 1) * f[b + gap]
+    py = paddingAt(v, b, desktop.insetY, f[b + pad])
+    f[b + natural] = total + py + paddingAt(v, b, desktop.padBottom, py) + subtract(rows, 1) * f[b + gap]
+}
+
+fn paddingAt(v: stringVector, b: u64, slot: u64, fallback: u64) -> u64 {
+    value = v[b / stride * desktop.stride + slot]
+    if value == "" { return fallback }
+    return desktop.number(value)
+}
+
+fn constrain(v: stringVector, b: u64, slot: u64, value: u64) -> u64 {
+    minimum = paddingAt(v, b, slot, 0)
+    maximum = paddingAt(v, b, slot + 1, desktop.grow)
+    if value < minimum { return minimum }
+    return less(value, maximum)
+}
+
+fn align(value: string, remaining: u64, fallback: u64) -> u64 {
+    if value == "0" { return 0 }
+    if value == "1" { return remaining / 2 }
+    if value == "2" { return remaining }
+    return fallback
 }
 
 // Distribute rounding remainders among the remaining children. Once a
@@ -132,12 +169,16 @@ fn arrange(v: stringVector, mut f: vector, b: u64) {
     kind = kindAt(v, b)
     n = f[b + count]
     if n == 0 { return }
-    padding = f[b + pad]
+    px = paddingAt(v, b, desktop.insetX, f[b + pad])
+    py = paddingAt(v, b, desktop.insetY, f[b + pad])
+    right = paddingAt(v, b, desktop.padRight, px)
+    bottom = paddingAt(v, b, desktop.padBottom, py)
+    mirror = f[b + direction] == 1
     g = f[b + gap]
-    innerW = subtract(f[b + w], 2 * padding)
-    innerH = subtract(f[b + h], 2 * padding)
+    innerW = subtract(f[b + w], px + right)
+    innerH = subtract(f[b + h], py + bottom)
     if kind == "scroll" && f[b + natural] > f[b + h] {
-        innerH = subtract(f[b + natural], 2 * padding)
+        innerH = subtract(f[b + natural], py + bottom)
     }
     horizontal = kind == "row"
     remaining = innerH
@@ -150,15 +191,37 @@ fn arrange(v: stringVector, mut f: vector, b: u64) {
         fixed = f[child + height]
         if horizontal { fixed = f[child + width] }
         else if fixed == 0 { fixed = f[child + natural] }
-        if (horizontal && fixed == 0) || fixed == desktop.grow { flexible = flexible + 1 }
-        else { remaining = subtract(remaining, fixed) }
+        if (horizontal && fixed == 0) || fixed == desktop.grow { flexible = flexible + desktop.number(v[child / stride * desktop.stride + desktop.flex]) }
+        else {
+            if horizontal { fixed = constrain(v, child, desktop.lowWidth, fixed) }
+            else { fixed = constrain(v, child, desktop.lowHeight, fixed) }
+            remaining = subtract(remaining, fixed)
+        }
         child = f[child + stop]
     }
 
+    // A grid takes track weights from its first row. Missing tracks keep
+    // unit weight, including when a partial row is the only row.
+    tracksTotal = 0
+    tracksUsed = 0
+    weights = vector()
+    if kind == "grid" {
+        item = b + stride
+        columns = f[b + tracks]
+        tracksTotal = columns
+        while item < limit && weights.len < columns {
+            factor = desktop.number(v[item / stride * desktop.stride + desktop.flex])
+            push(mut weights, factor)
+            tracksTotal = tracksTotal + factor - 1
+            item = f[item + stop]
+        }
+    }
     cursor = 0
     index = 0
     child = b + stride
     while child < limit {
+        a = child / stride * desktop.stride
+        weight = desktop.number(v[a + desktop.flex])
         cw = f[child + width]
         ch = f[child + height]
         if ch == 0 { ch = f[child + natural] }
@@ -168,17 +231,21 @@ fn arrange(v: stringVector, mut f: vector, b: u64) {
             columns = f[b + tracks]
             col = index % columns
             available = subtract(innerW, (columns - 1) * g)
-            left = available * col / columns + col * g
-            cw = available * (col + 1) / columns - available * col / columns
+            if col == 0 { tracksUsed = 0 }
+            left = available * tracksUsed / tracksTotal + col * g
+            cw = available * (tracksUsed + weights[col]) / tracksTotal - available * tracksUsed / tracksTotal
+            tracksUsed = tracksUsed + weights[col]
             top = index / columns * (f[b + tallest] + g)
             if ch == desktop.grow { ch = f[b + tallest] }
         } else if horizontal {
             if cw == 0 || cw == desktop.grow {
-                cw = remaining / flexible
-                remaining = remaining - cw
-                flexible = flexible - 1
+                cw = remaining * weight / flexible
+                cw = constrain(v, child, desktop.lowWidth, cw)
+                remaining = subtract(remaining, cw)
+                flexible = flexible - weight
             }
             if ch == desktop.grow { ch = innerH }
+            cw = constrain(v, child, desktop.lowWidth, cw)
             left = cursor
             top = subtract(innerH, ch) / 2
             cursor = cursor + cw + g
@@ -188,16 +255,26 @@ fn arrange(v: stringVector, mut f: vector, b: u64) {
                 if ch == desktop.grow { ch = innerH }
             } else {
                 if ch == desktop.grow {
-                    ch = remaining / flexible
-                    remaining = remaining - ch
-                    flexible = flexible - 1
+                    ch = remaining * weight / flexible
+                    ch = constrain(v, child, desktop.lowHeight, ch)
+                    remaining = subtract(remaining, ch)
+                    flexible = flexible - weight
                 }
+                ch = constrain(v, child, desktop.lowHeight, ch)
                 top = cursor
                 cursor = cursor + ch + g
             }
         }
-        f[child + x] = padding + less(left, innerW)
-        f[child + y] = padding + less(top, innerH)
+        if !horizontal { cw = constrain(v, child, desktop.lowWidth, cw) }
+        if horizontal || kind == "stack" || kind == "grid" {
+            ch = constrain(v, child, desktop.lowHeight, ch)
+        }
+        if horizontal || kind == "stack" { top = align(v[a + desktop.alignY], subtract(innerH, ch), top) }
+        if !horizontal && kind != "grid" { left = align(v[a + desktop.alignX], subtract(innerW, cw), left) }
+        cw = less(cw, subtract(innerW, left))
+        if mirror { left = subtract(innerW, left + cw) }
+        f[child + x] = px + less(left, innerW)
+        f[child + y] = py + less(top, innerH)
         f[child + w] = less(cw, subtract(innerW, left))
         f[child + h] = less(ch, subtract(innerH, top))
         index = index + 1
@@ -218,5 +295,36 @@ fn compute(v: stringVector, windowWidth: u64, windowHeight: u64, mut frames: vec
     frames[w] = windowWidth
     frames[h] = windowHeight
     for j in 0..(frames.len / stride) { arrange(v, mut frames, j * stride) }
+    return success("")
+}
+
+// Public: A fast path for updates that leave geometry and validation intact.
+// A choice list and its active index are part of validation. Ordinary labels
+// have explicit heights, so their contents cannot change the measured frame.
+fn reusable(v: stringVector, widthNow: u64, heightNow: u64, previous: stringVector, frames: vector) -> bool {
+    if v.len == 0 || v.len != previous.len || v.len % desktop.stride != 0 { return false }
+    if frames.len != v.len / desktop.stride * stride || frames[w] != widthNow || frames[h] != heightNow { return false }
+    for i in 0..(v.len / desktop.stride) {
+        a = i * desktop.stride
+        if previous[a] != v[a] || previous[a + desktop.id] != v[a + desktop.id] { return false }
+        if v[a] == "choice" || v[a] == "segments" || v[a] == "select" {
+            if previous[a+desktop.name] != v[a+desktop.name] || previous[a+desktop.data] != v[a+desktop.data] { return false }
+        }
+        if previous[a + desktop.hotkey] != v[a + desktop.hotkey] { return false }
+        for j in desktop.width..(desktop.tracks + 1) {
+            if previous[a+j] != v[a+j] { return false }
+        }
+        for j in desktop.flex..desktop.stride {
+            if previous[a+j] != v[a+j] { return false }
+        }
+    }
+    return true
+}
+
+fn cached(v: stringVector, widthNow: u64, heightNow: u64, mut previous: stringVector, mut frames: vector) -> Result {
+    if reusable(v, widthNow, heightNow, previous, frames) { return success("") }
+    clear(mut previous)
+    compute(v, widthNow, heightNow, mut frames)?
+    for entry in v { push(mut previous, entry) }
     return success("")
 }

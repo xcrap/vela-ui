@@ -1,0 +1,247 @@
+import desktop
+import theme
+
+// Public: Every component writes ordinary desktop nodes. Close panels,
+// dialogs and drawers with desktop.end or finishOverlay as documented.
+enum Style { Plain, Outline, Solid, Danger, Selected, Subtle }
+
+fn paint(mut v: stringVector, p: theme.Palette, variant: Style) {
+    desktop.radius(mut v, 7)
+    desktop.foreground(mut v, p.ink)
+    desktop.style(mut v, "hover", p.rule)
+    if variant == Style.Outline { desktop.border(mut v, p.rule) }
+    if variant == Style.Subtle { desktop.foreground(mut v, p.muted) }
+    if variant == Style.Selected {
+        desktop.background(mut v, p.wash)
+        desktop.foreground(mut v, p.active)
+    }
+    if variant == Style.Solid || variant == Style.Danger {
+        desktop.background(mut v, p.accent)
+        if variant == Style.Danger { desktop.background(mut v, "BA3738") }
+        desktop.foreground(mut v, "FFFFFF")
+        desktop.style(mut v, "hover", "FFFFFF22")
+    }
+}
+
+fn action(mut v: stringVector, key: string, label: string, symbol: string, variant: Style, p: theme.Palette) {
+    desktop.node(mut v, "action", key, label, symbol, 0, 34)
+    paint(mut v, p, variant)
+}
+
+fn iconButton(mut v: stringVector, key: string, label: string, symbol: string, p: theme.Palette) {
+    action(mut v, key, label, symbol, Style.Subtle, p)
+    desktop.style(mut v, "text", "hidden")
+    desktop.tooltip(mut v, label)
+    desktop.size(mut v, 32, 32)
+}
+
+fn nav(mut v: stringVector, key: string, label: string, symbol: string, selected: bool, p: theme.Palette) {
+    variant = Style.Plain
+    if selected { variant = Style.Selected }
+    action(mut v, key, label, symbol, variant, p)
+    desktop.style(mut v, "text", "left")
+    desktop.font(mut v, 14, "medium")
+    desktop.size(mut v, 0, 37)
+}
+
+fn type(mut v: stringVector, key: string, label: string, points: u64, face: string, color: string) {
+    desktop.node(mut v, "type", key, label, "", 0, points + 8)
+    desktop.font(mut v, points, face)
+    desktop.foreground(mut v, color)
+}
+
+fn badge(mut v: stringVector, key: string, label: string, ink: string, fill: string) {
+    type(mut v, key, label, 12, "medium", ink)
+    desktop.background(mut v, fill)
+    desktop.radius(mut v, 11)
+    desktop.size(mut v, 84, 23)
+    desktop.style(mut v, "text", "center")
+}
+
+fn avatar(mut v: stringVector, key: string, initials: string, color: string, fill: string, diameter: u64) {
+    badge(mut v, key, initials, color, fill)
+    desktop.radius(mut v, diameter / 2)
+    desktop.size(mut v, diameter, diameter)
+    points = diameter * 2 / 5
+    if points < 11 { points = 11 }
+    desktop.font(mut v, points, "bold")
+}
+
+fn keycap(mut v: stringVector, key: string, label: string, p: theme.Palette) {
+    badge(mut v, key, label, p.muted, p.sidebar)
+    desktop.border(mut v, p.rule)
+    desktop.size(mut v, 42, 23)
+    desktop.radius(mut v, 5)
+}
+
+fn rule(mut v: stringVector, key: string, color: string, vertical: bool) {
+    desktop.spacer(mut v, key, 0, 1)
+    if vertical { desktop.size(mut v, 1, desktop.grow) }
+    desktop.background(mut v, color)
+    desktop.radius(mut v, 0)
+}
+fn card(mut v: stringVector, key: string, p: theme.Palette) {
+    desktop.column(mut v, key, 10, 16)
+    desktop.background(mut v, p.paper)
+    desktop.border(mut v, p.rule)
+    desktop.radius(mut v, 11)
+}
+fn skeleton(mut v: stringVector, key: string, w: u64, h: u64, p: theme.Palette) {
+    desktop.spacer(mut v, key, w, h)
+    desktop.background(mut v, p.rule)
+    desktop.radius(mut v, 6)
+    desktop.style(mut v, "pulse", "1")
+}
+fn counter(mut v: stringVector, key: string, n: u64, p: theme.Palette) {
+    type(mut v, key, text(n), 26, "digits", p.ink)
+    desktop.style(mut v, "roll", "1")
+}
+fn notice(mut v: stringVector, key: string, title: string, detail: string, p: theme.Palette) {
+    card(mut v, key, p)
+    type(mut v, key + ".title", title, 15, "bold", p.ink)
+    type(mut v, key + ".detail", detail, 13, "normal", p.muted)
+    desktop.end(mut v)
+}
+
+fn mixed(mut v: stringVector, key: string, label: string) {
+    desktop.node(mut v, "checkbox", key, label, "-1", 0, 24)
+}
+fn radio(mut v: stringVector, key: string, label: string, checked: bool) {
+    desktop.node(mut v, "radio", key, label, desktop.bit(checked), 0, 24)
+}
+fn radios(mut v: stringVector, key: string, choices: stringVector, selected: u64) {
+    if selected >= choices.len { fail("invalid radio group") }
+    desktop.column(mut v, key, 6, 0)
+    for i in 0..choices.len { radio(mut v, key + "/" + text(i), choices[i], i == selected) }
+    desktop.end(mut v)
+}
+fn tabs(mut v: stringVector, key: string, choices: stringVector, selected: u64, p: theme.Palette) {
+    if selected >= choices.len { fail("invalid tabs") }
+    desktop.row(mut v, key, 5)
+    for i in 0..choices.len { nav(mut v, key + "/" + text(i), choices[i], "", i == selected, p) }
+    desktop.end(mut v)
+}
+fn disclosure(mut v: stringVector, key: string, title: string, expanded: bool, p: theme.Palette) {
+    symbol = "chevron.right"
+    if expanded { symbol = "chevron.down" }
+    nav(mut v, key, title, symbol, false, p)
+}
+fn menu(mut v: stringVector, key: string, title: string, items: string, p: theme.Palette) {
+    desktop.node(mut v, "menu", key, title, items, 0, 34)
+    paint(mut v, p, Style.Outline)
+}
+fn dropdown(mut v: stringVector, key: string, label: string, items: string, selected: u64, p: theme.Palette) {
+    desktop.node(mut v, "choice", key, items, text(selected), 0, 36)
+    paint(mut v, p, Style.Outline)
+    desktop.style(mut v, "label", label)
+    desktop.style(mut v, "text", "left")
+}
+
+fn search(mut v: stringVector, key: string, hint: string, value: string) {
+    desktop.node(mut v, "search", key, hint, value, 0, 34)
+}
+fn password(mut v: stringVector, key: string, label: string) {
+    desktop.node(mut v, "password", key, label, "", 0, 32)
+}
+fn input(mut v: stringVector, key: string, label: string, value: string, error: string, p: theme.Palette) {
+    desktop.column(mut v, key + ".group", 5, 0)
+    type(mut v, key + ".label", label, 13, "medium", p.ink)
+    desktop.field(mut v, key, label, value)
+    if error != "" {
+        desktop.border(mut v, theme.danger(p))
+        type(mut v, key + ".error", error, 12, "medium", theme.danger(p))
+    }
+    desktop.end(mut v)
+}
+fn required(s: string) -> string {
+    for c in s { if c > 32 { return "" } }
+    return "This field is required"
+}
+fn slider(mut v: stringVector, key: string, label: string, value: f64, low: f64, high: f64, step: f64) {
+    if low >= high || step <= 0.0 || value < low || value > high { fail("invalid slider bounds") }
+    desktop.node(mut v, "slider", key, label, text(value), 0, 26)
+    desktop.style(mut v, "min", text(low))
+    desktop.style(mut v, "max", text(high))
+    desktop.style(mut v, "step", text(step))
+}
+// Two independently focusable thumbs. A shared endpoint remains selectable.
+fn range(mut v: stringVector, key: string, label: string, start: f64, stop: f64, low: f64, high: f64, step: f64) {
+    if start > stop || start < low || stop > high { fail("invalid range") }
+    desktop.row(mut v, key, 8)
+    slider(mut v, key + "/low", label + " minimum", start, low, high, step)
+    desktop.style(mut v, "ceiling", text(stop))
+    slider(mut v, key + "/high", label + " maximum", stop, low, high, step)
+    desktop.style(mut v, "floor", text(start))
+    desktop.end(mut v)
+}
+fn meter(mut v: stringVector, key: string, title: string, value: u64, warning: u64, critical: u64) {
+    desktop.node(mut v, "meter", key, title, desktop.percent(value), 0, 14)
+    desktop.style(mut v, "warning", desktop.percent(warning))
+    desktop.style(mut v, "critical", desktop.percent(critical))
+}
+
+// Public: Put an overlay last in a stack. Escape and backdrop clicks send
+// Dismiss to its key. The host scopes focus and shortcut delivery.
+fn overlay(mut v: stringVector, key: string, title: string, width: u64, drawer: bool, p: theme.Palette) {
+    desktop.stack(mut v, key)
+    desktop.size(mut v, 0, desktop.grow)
+    desktop.style(mut v, "modal", "1")
+    desktop.background(mut v, "0B172750")
+    desktop.radius(mut v, 0)
+    desktop.column(mut v, key + ".panel", 15, 24)
+    desktop.background(mut v, p.paper)
+    desktop.animate(mut v, 180)
+    desktop.style(mut v, "shadow", "1")
+    if drawer {
+        desktop.size(mut v, width, desktop.grow)
+        desktop.align(mut v, desktop.Align.End, desktop.Align.Start)
+        desktop.radius(mut v, 0)
+    } else {
+        desktop.size(mut v, width, 0)
+        desktop.align(mut v, desktop.Align.Center, desktop.Align.Center)
+    }
+    type(mut v, key + ".title", title, 20, "bold", p.ink)
+}
+fn finishOverlay(mut v: stringVector) {
+    desktop.end(mut v)
+    desktop.end(mut v)
+}
+fn toast(mut v: stringVector, key: string, message: string, actionLabel: string, p: theme.Palette) {
+    desktop.row(mut v, key, 10)
+    desktop.padding(mut v, 14, 8)
+    desktop.background(mut v, p.ink)
+    desktop.radius(mut v, 10)
+    desktop.size(mut v, 340, 50)
+    desktop.align(mut v, desktop.Align.Center, desktop.Align.End)
+    desktop.animate(mut v, 180)
+    type(mut v, key + ".message", message, 14, "medium", p.paper)
+    if actionLabel != "" {
+        action(mut v, key + ".undo", actionLabel, "", Style.Plain, p)
+        desktop.foreground(mut v, p.paper)
+        desktop.style(mut v, "hover", "88888844")
+        desktop.size(mut v, 58, 32)
+    }
+    iconButton(mut v, key + ".dismiss", "Dismiss", "xmark", p)
+    desktop.foreground(mut v, p.paper)
+    desktop.style(mut v, "hover", "88888844")
+    desktop.end(mut v)
+}
+// Public: Compose spans without parsing markup or treating user text as style.
+// The native host maps UTF-8 byte lengths to ranges in its attributed string.
+fn rich(mut v: stringVector, key: string, points: u64, height: u64) {
+    desktop.node(mut v, "type", key, "", "", 0, height)
+    desktop.font(mut v, points, "normal")
+    desktop.wrap(mut v, 0)
+}
+fn span(mut v: stringVector, content: string, face: string, color: string) {
+    if v.len < desktop.stride || v[v.len-desktop.stride] != "type" { fail("span requires rich text") }
+    if contains(color, ",") || contains(face, ",") || contains(face, ":") || contains(color, ":") {
+        fail("invalid span style")
+    }
+    start = v.len - desktop.stride
+    label = v[start + desktop.name] + content
+    ranges = v[start + desktop.data] + text(content.len) + ":" + face + ":" + color + ","
+    desktop.set(mut v, desktop.name, label)
+    desktop.set(mut v, desktop.data, ranges)
+    desktop.style(mut v, "rich", "1")
+}

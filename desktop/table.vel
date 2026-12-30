@@ -1,0 +1,185 @@
+import desktop
+import kit
+import theme
+import scan
+
+// Public: Pages are zero-based. A selection belongs to one query. Reset
+// the selection on filter changes, retain it for navigation and sorting.
+struct Query {
+    search: string
+    filter: u64
+    column: u64
+    descending: bool
+    page: u64
+    size: u64
+}
+struct Page {
+    start: u64
+    stop: u64
+    index: u64
+    count: u64
+}
+fn query(size: u64) -> Query { return Query("", 0, 0, false, 0, size) }
+fn page(q: Query, total: u64) -> Page {
+    if q.size == 0 { fail("page size must be positive") }
+    if total == 0 { return Page(0, 0, 0, 0) }
+    last = (total - 1) / q.size
+    index = q.page
+    if index > last { index = last }
+    start = index * q.size
+    if index == last { return Page(start, total, index, last + 1) }
+    return Page(start, start + q.size, index, last + 1)
+}
+fn order(q: Query, column: u64) -> Query {
+    next = q
+    next.column = column
+    next.descending = q.column == column && !q.descending
+    next.page = 0
+    return next
+}
+// Compare common Latin accents in local names with unaccented queries.
+// Keep every other UTF-8 scalar intact, including symbols and emoji.
+fn fold(s: string) -> string {
+    b = heap(s.len)
+    i = 0
+    n = 0
+    while i < s.len {
+        c = s[i]
+        if c >= 'A' && c <= 'Z' { c = c + 32 }
+        else if c == 195 && i + 1 < s.len {
+            // Latin-1 upper and lower case pairs share their low five bits.
+            x = s[i + 1] & 31
+            if x <= 5 { c = 'a' }
+            if x == 7 { c = 'c' }
+            if x >= 8 && x <= 11 { c = 'e' }
+            if x >= 12 && x <= 15 { c = 'i' }
+            if x == 17 { c = 'n' }
+            if x >= 18 && x <= 22 { c = 'o' }
+            if x >= 25 && x <= 28 { c = 'u' }
+            if c != 195 { i = i + 1 }
+        }
+        b[n] = c
+        n = n + 1
+        i = i + 1
+    }
+    // asText validates the whole buffer and rejects a trailing NUL.
+    for j in n..s.len { b[j] = 32 }
+    out = scan.asText(b)
+    if !out.ok { return s }
+    if n == s.len { return out.value }
+    part = slice(out.value, 0, n)
+    if part.ok { return part.value }
+    return s
+}
+
+// Stable merge sort of row IDs, with a precomputed sort key per record.
+fn sortRows(mut ids: vector, keys: stringVector, descending: bool) {
+    temp = array(ids.len)
+    width = 1
+    while width < ids.len {
+        start = 0
+        while start < ids.len {
+            mid = start + width
+            end = mid + width
+            if mid > ids.len { mid = ids.len }
+            if end > ids.len { end = ids.len }
+            a = start
+            b = mid
+            for i in start..end {
+                left = b >= end
+                if a < mid && b < end {
+                    x = keys[ids[a]]
+                    y = keys[ids[b]]
+                    left = x == y || (x < y && !descending) || (y < x && descending)
+                }
+                if left {
+                    temp[i] = ids[a]
+                    a = a + 1
+                } else {
+                    temp[i] = ids[b]
+                    b = b + 1
+                }
+            }
+            start = end
+        }
+        for i in 0..ids.len { ids[i] = temp[i] }
+        width = width * 2
+    }
+}
+
+struct Selection {
+    all: bool
+    epoch: u64
+    exceptions: u64
+}
+fn fresh() -> Selection { return Selection(false, 1, 0) }
+fn reset(s: Selection, all: bool) -> Selection { return Selection(all, s.epoch + 1, 0) }
+fn selected(s: Selection, marks: dict, id: string) -> bool { return (marks[id] == s.epoch) != s.all }
+fn mark(s: Selection, mut marks: dict, id: string, value: bool) -> Selection {
+    next = s
+    if selected(s, marks, id) == value { return next }
+    if value == s.all {
+        marks[id] = 0
+        next.exceptions = next.exceptions - 1
+    } else {
+        marks[id] = s.epoch
+        next.exceptions = next.exceptions + 1
+    }
+    return next
+}
+fn count(s: Selection, total: u64) -> u64 {
+    if s.exceptions > total { fail("selection belongs to a different query") }
+    if s.all { return total - s.exceptions }
+    return s.exceptions
+}
+
+// Public: Use stable column IDs below 64, keep order separate from visibility.
+fn visible(mask: u64, column: u64) -> bool {
+    return column < 64 && mask & (1 << column) != 0
+}
+fn moveColumn(mut columns: vector, source: u64, target: u64) -> Result {
+    if source >= columns.len || target >= columns.len { return failure("unknown column") }
+    value = columns[source]
+    i = source
+    while i < target {
+        columns[i] = columns[i + 1]
+        i = i + 1
+    }
+    while i > target {
+        columns[i] = columns[i - 1]
+        i = i - 1
+    }
+    columns[target] = value
+    return success("")
+}
+
+fn heading(mut v: stringVector, key: string, label: string, column: u64, q: Query, w: u64, p: theme.Palette) {
+    title = label
+    if q.column == column {
+        if q.descending { title = label + "  ↓" }
+        else { title = label + "  ↑" }
+    }
+    kit.action(mut v, key, title, "", kit.Style.Subtle, p)
+    desktop.font(mut v, 12, "medium")
+    desktop.style(mut v, "text", "left")
+    desktop.size(mut v, w, 30)
+}
+
+fn pager(mut v: stringVector, key: string, bounds: Page, total: u64, p: theme.Palette) {
+    desktop.row(mut v, key, 8)
+    first = bounds.start + 1
+    if total == 0 { first = 0 }
+    kit.type(mut v, key + ".total", text(first) + "–" + text(bounds.stop) + " of " + text(total), 13, "normal", p.muted)
+    kit.iconButton(mut v, key + ".back", "Previous page", "chevron.left", p)
+    desktop.border(mut v, p.rule)
+    desktop.disabled(mut v, bounds.index == 0)
+    if total > 0 {
+        kit.type(mut v, key + ".index", "Page " + text(bounds.index + 1) + " of " + text(bounds.count), 13, "medium", p.ink)
+        desktop.size(mut v, 96, 24)
+        desktop.style(mut v, "text", "center")
+    }
+    kit.iconButton(mut v, key + ".next", "Next page", "chevron.right", p)
+    desktop.border(mut v, p.rule)
+    desktop.disabled(mut v, bounds.stop >= total)
+    desktop.end(mut v)
+}

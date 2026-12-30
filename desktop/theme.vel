@@ -1,0 +1,47 @@
+// Public: Pass a palette into any subtree. Keep contrast pairs together.
+struct Palette {
+    paper: string
+    sidebar: string
+    ink: string
+    muted: string
+    rule: string
+    accent: string
+    active: string
+    wash: string
+}
+
+fn light() -> Palette {
+    return Palette("FFFFFF", "F5F7F9", "19242D", "596877", "DFE5E9", "126856", "115F51", "DDF1EA")
+}
+fn dark() -> Palette {
+    return Palette("1C2228", "151B20", "F1F5F6", "B2BFC9", "38434C", "16705F", "8BE4C6", "163E38")
+}
+struct Scale {
+    gap: u64
+    inset: u64
+    corner: u64
+    line: u64
+    body: u64
+    hit: u64
+}
+fn density(compact: bool) -> Scale {
+    if compact { return Scale(6, 12, 6, 40, 13, 30) }
+    return Scale(10, 16, 8, 52, 14, 36)
+}
+
+fn status(p: Palette, pending: bool, fill: bool) -> string {
+    if !pending {
+        if fill { return p.wash }
+        return p.active
+    }
+    if p.paper == "1C2228" {
+        if fill { return "483620" }
+        return "FFD090"
+    }
+    if fill { return "FFF1D8" }
+    return "925000"
+}
+fn danger(p: Palette) -> string {
+    if p.paper == "1C2228" { return "F48B89" }
+    return "B83536"
+}

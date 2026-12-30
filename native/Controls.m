@@ -1,4 +1,29 @@
+#import <QuartzCore/QuartzCore.h>
 #import "Host.h"
+
+@interface VUISearchCell : NSSearchFieldCell
+@end
+@implementation VUISearchCell
+- (NSRect)innerRect:(NSRect)rect {
+    if (!self.isBezeled && rect.size.height > 20) {
+        rect.origin.y += floor((rect.size.height-20)/2);
+        rect.size.height = 20;
+        rect.origin.x += 5;
+        rect.size.width = MAX(0,rect.size.width-10);
+    }
+    return rect;
+}
+- (void)drawWithFrame:(NSRect)frame inView:(NSView *)view {
+    [super drawWithFrame:[self innerRect:frame] inView:view];
+}
+- (void)selectWithFrame:(NSRect)rect inView:(NSView *)view editor:(NSText *)editor delegate:(id)delegate
+                   start:(NSInteger)start length:(NSInteger)length {
+    [super selectWithFrame:[self innerRect:rect] inView:view editor:editor delegate:delegate start:start length:length];
+}
+- (void)editWithFrame:(NSRect)rect inView:(NSView *)view editor:(NSText *)editor delegate:(id)delegate event:(NSEvent *)event {
+    [super editWithFrame:[self innerRect:rect] inView:view editor:editor delegate:delegate event:event];
+}
+@end
 
 @implementation VUIHost (Controls)
 
@@ -27,19 +52,44 @@
     }
     if ([@[@"label", @"caption", @"title"] containsObject:kind])
         return [NSTextField labelWithString:@""];
+    if ([kind isEqual:@"type"]) {
+        VUIText *label = [VUIText new];
+        label.bezeled = NO;
+        label.drawsBackground = NO;
+        label.editable = NO;
+        label.selectable = NO;
+        return label;
+    }
+    if ([kind isEqual:@"action"] || [kind isEqual:@"menu"] || [kind isEqual:@"choice"]) {
+        VUIButton *button = [VUIButton new];
+        button.bordered = NO;
+        button.font = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
+        return button;
+    }
+    if ([kind isEqual:@"meter"]) {
+        NSLevelIndicator *meter = [NSLevelIndicator new];
+        meter.levelIndicatorStyle = NSLevelIndicatorStyleContinuousCapacity;
+        meter.maxValue = 100;
+        return meter;
+    }
+    if ([kind isEqual:@"radio"]) return [NSButton radioButtonWithTitle:@"" target:self action:@selector(activate:)];
     if ([kind isEqual:@"divider"]) {
         NSBox *line = [NSBox new];
         line.boxType = NSBoxSeparator;
         return line;
     }
+    if ([kind isEqual:@"material"]) return [NSVisualEffectView new];
+    if ([kind isEqual:@"shader"]) return [VUIShader new];
     if ([kind isEqual:@"canvas"]) return [VUICanvas new];
     if ([kind isEqual:@"icon"] || [kind isEqual:@"image"]) return [NSImageView new];
     if ([kind isEqual:@"button"] || [kind isEqual:@"primary"])
         return [NSButton buttonWithTitle:@"" target:self action:@selector(activate:)];
     if ([kind isEqual:@"checkbox"])
         return [NSButton checkboxWithTitle:@"" target:self action:@selector(activate:)];
-    if ([kind isEqual:@"field"]) {
-        NSTextField *field = [NSTextField textFieldWithString:@""];
+    if ([@[@"field",@"search",@"password"] containsObject:kind]) {
+        NSTextField *field = [kind isEqual:@"search"] ? [NSSearchField new] :
+                             [kind isEqual:@"password"] ? [NSSecureTextField new] : [NSTextField textFieldWithString:@""];
+        if ([kind isEqual:@"search"]) field.cell = [[VUISearchCell alloc] initTextCell:@""];
         field.bezelStyle = NSTextFieldRoundedBezel;
         field.delegate = self;
         field.target = self;
@@ -67,7 +117,7 @@
                shortcut:(NSString *)shortcut enabled:(BOOL)enabled {
     NSColor *ink = VUIColor(tint), *background = VUIColor(fill);
     if ((tint.length && !ink) || (fill.length && !background)) return @"invalid color";
-    if (background || [view isKindOfClass:VUIGroup.class]) {
+    if (background || view.wantsLayer || [view isKindOfClass:VUIGroup.class]) {
         view.wantsLayer = YES;
         [view.effectiveAppearance performAsCurrentDrawingAppearance:^{
             view.layer.backgroundColor = background.CGColor;
@@ -82,10 +132,25 @@
             control.action = @selector(activate:);
         }
     }
-    if ([view isKindOfClass:NSButton.class] && ![kind isEqual:@"select"]) {
+    if ([kind isEqual:@"material"]) {
+        NSVisualEffectView *surface = (NSVisualEffectView *)view;
+        surface.blendingMode = NSVisualEffectBlendingModeWithinWindow;
+        surface.material = value.integerValue == 1 ? NSVisualEffectMaterialPopover :
+                           value.integerValue == 2 ? NSVisualEffectMaterialHUDWindow : NSVisualEffectMaterialSidebar;
+        surface.state = NSVisualEffectStateActive;
+    } else if ([view isKindOfClass:NSButton.class] && ![kind isEqual:@"select"]) {
         NSButton *button = (NSButton *)view;
         button.title = label;
-        if ([kind isEqual:@"checkbox"]) button.state = value.integerValue;
+        if ([kind isEqual:@"checkbox"] || [kind isEqual:@"radio"]) {
+            button.allowsMixedState = value.integerValue == -1;
+            button.state = value.integerValue;
+        } else if ([button isKindOfClass:VUIButton.class]) {
+            BOOL choice = [kind isEqual:@"choice"];
+            if (choice) button.title = [label componentsSeparatedByString:@"\n"][value.integerValue];
+            ((VUIButton *)button).symbol = ([kind isEqual:@"menu"] || choice) ? @"chevron.down" : value;
+            ((VUIButton *)button).ink = ink ?: NSColor.labelColor;
+            button.font = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
+        }
         else {
             button.bezelColor = [kind isEqual:@"primary"] ? (ink ?: NSColor.controlAccentColor) : nil;
             button.controlSize = NSControlSizeLarge;
@@ -93,13 +158,29 @@
         BOOL enter = [shortcut isEqual:@"return"], escape = [shortcut isEqual:@"escape"];
         button.keyEquivalent = enter ? @"\r" : escape ? @"\033" : shortcut;
         button.keyEquivalentModifierMask = enter || escape ? 0 : NSEventModifierFlagCommand;
-    } else if ([kind isEqual:@"field"]) {
+    } else if ([@[@"field",@"search",@"password"] containsObject:kind]) {
         NSTextField *field = (NSTextField *)view;
         field.placeholderString = label;
+        if ([kind isEqual:@"search"]) {
+            field.controlSize = NSControlSizeLarge;
+            field.bezeled = !self.styles[view.identifier][@"border"];
+            field.drawsBackground = field.bezeled;
+            field.placeholderAttributedString = [[NSAttributedString alloc] initWithString:label attributes:@{
+                NSForegroundColorAttributeName:NSColor.secondaryLabelColor, NSFontAttributeName:field.font}];
+        }
         field.font = [NSFont systemFontOfSize:14];
-        if (![field.stringValue isEqual:value]) field.stringValue = value;
+        if (![kind isEqual:@"password"] && ![(NSTextView *)field.currentEditor hasMarkedText] &&
+            ![field.stringValue isEqual:value]) field.stringValue = value;
     } else if ([view isKindOfClass:NSTextField.class]) {
         NSTextField *field = (NSTextField *)view;
+        if (self.styles[view.identifier][@"roll"] && ![field.stringValue isEqual:label] && self.started &&
+            !self.snapshot && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
+            CATransition *roll = [CATransition animation];
+            roll.type = kCATransitionPush;
+            roll.subtype = kCATransitionFromTop;
+            roll.duration = .18;
+            [view.layer addAnimation:roll forKey:@"roll"];
+        }
         field.stringValue = label;
         field.lineBreakMode = NSLineBreakByTruncatingTail;
         BOOL caption = [kind isEqual:@"caption"];
@@ -112,12 +193,24 @@
         NSTextView *text = scroll.documentView;
         text.identifier = view.identifier;
         text.editable = enabled;
+        if (self.styles[view.identifier][@"terminal"]) {
+            text.font = [NSFont monospacedSystemFontOfSize:13 weight:NSFontWeightRegular];
+            text.backgroundColor = VUIColor(@"151B20");
+            text.textColor = VUIColor(@"E8F7F1");
+        }
         [text setAccessibilityLabel:label];
-        if (![text.string isEqual:value]) text.string = value;
+        if (!text.hasMarkedText && ![text.string isEqual:value]) {
+            NSRange old = text.selectedRange;
+            text.string = value;
+            text.selectedRange = NSMakeRange(MIN(old.location,value.length),0);
+            if (self.styles[view.identifier][@"terminal"]) [text scrollRangeToVisible:NSMakeRange(value.length,0)];
+        }
     } else if ([kind isEqual:@"toggle"]) {
         ((NSSwitch *)view).state = value.integerValue;
     } else if ([kind isEqual:@"slider"]) {
-        ((NSSlider *)view).integerValue = value.integerValue;
+        ((NSSlider *)view).doubleValue = value.doubleValue;
+    } else if ([kind isEqual:@"meter"]) {
+        ((NSLevelIndicator *)view).doubleValue = value.doubleValue;
     } else if ([kind isEqual:@"progress"]) {
         NSProgressIndicator *bar = (NSProgressIndicator *)view;
         if (self.started && !self.snapshot && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
@@ -144,6 +237,9 @@
                 [menu.menu addItem:[[NSMenuItem alloc] initWithTitle:s action:nil keyEquivalent:@""]];
         }
         [menu selectItemAtIndex:value.integerValue];
+    } else if ([kind isEqual:@"shader"]) {
+        NSString *error = [(VUIShader *)view render:value];
+        if (error) return error;
     } else if ([view isKindOfClass:NSImageView.class]) {
         NSImageView *image = (NSImageView *)view;
         image.imageScaling = NSImageScaleProportionallyUpOrDown;
@@ -160,6 +256,25 @@
         canvas.layer.masksToBounds = YES;
         canvas.needsDisplay = YES;
     }
+    // Declare the role on the view itself. Offscreen AppKit controls can
+    // otherwise expose an unknown role until the accessibility API is active.
+    static NSDictionary *roles;
+    if (!roles) roles = @{
+        @"action":NSAccessibilityButtonRole, @"button":NSAccessibilityButtonRole, @"primary":NSAccessibilityButtonRole,
+        @"menu":NSAccessibilityMenuButtonRole, @"choice":NSAccessibilityPopUpButtonRole, @"select":NSAccessibilityPopUpButtonRole,
+        @"radio":NSAccessibilityRadioButtonRole, @"checkbox":NSAccessibilityCheckBoxRole, @"toggle":NSAccessibilityCheckBoxRole,
+        @"field":NSAccessibilityTextFieldRole, @"search":NSAccessibilityTextFieldRole, @"password":NSAccessibilityTextFieldRole,
+        @"segments":NSAccessibilityRadioGroupRole, @"slider":NSAccessibilitySliderRole,
+        @"label":NSAccessibilityStaticTextRole, @"type":NSAccessibilityStaticTextRole,
+        @"title":NSAccessibilityStaticTextRole, @"caption":NSAccessibilityStaticTextRole,
+        @"progress":NSAccessibilityProgressIndicatorRole, @"spinner":NSAccessibilityProgressIndicatorRole,
+        @"meter":NSAccessibilityLevelIndicatorRole, @"scroll":NSAccessibilityScrollAreaRole,
+        @"icon":NSAccessibilityImageRole, @"image":NSAccessibilityImageRole, @"canvas":NSAccessibilityImageRole,
+        @"shader":NSAccessibilityImageRole
+    };
+    if (roles[kind]) [view setAccessibilityRole:roles[kind]];
+    if ([kind isEqual:@"canvas"]) [view setAccessibilityElement:label.length != 0];
+    if ([kind isEqual:@"choice"]) [view setAccessibilityValue:[(NSButton *)view title]];
     if (label.length && ![kind isEqual:@"segments"] && ![kind isEqual:@"select"])
         [view setAccessibilityLabel:label];
     return nil;
@@ -168,12 +283,34 @@
 - (void)activate:(NSControl *)sender {
     NSString *key = sender.identifier;
     NSString *kind = self.kinds[key];
-    if ([kind isEqual:@"field"]) [self send:VUISubmit key:key value:sender.stringValue];
+    if ([kind isEqual:@"menu"] || [kind isEqual:@"choice"]) {
+        NSMenu *menu = [NSMenu new];
+        BOOL choice = [kind isEqual:@"choice"];
+        NSString *items = self.patches[key][choice ? 1 : 2];
+        menu.minimumWidth = sender.bounds.size.width;
+        for (NSString *label in [items componentsSeparatedByString:@"\n"]) {
+            NSMenuItem *item = [menu addItemWithTitle:label action:@selector(menuItem:) keyEquivalent:@""];
+            item.target = self;
+            item.representedObject = key;
+            item.tag = menu.numberOfItems - 1;
+            if (choice && item.tag == [self.patches[key][2] integerValue]) item.state = NSControlStateValueOn;
+        }
+        [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0,sender.bounds.size.height) inView:sender];
+    } else if ([@[@"field",@"search",@"password"] containsObject:kind]) [self send:VUISubmit key:key value:sender.stringValue];
     else if ([kind isEqual:@"toggle"])
         [self send:VUIChange key:key value:[(NSSwitch *)sender state] ? @"1" : @"0"];
-    else if ([kind isEqual:@"checkbox"])
+    else if ([kind isEqual:@"checkbox"] || [kind isEqual:@"radio"])
         [self send:VUIChange key:key value:[(NSButton *)sender state] ? @"1" : @"0"];
-    else if ([kind isEqual:@"slider"]) [self send:VUIChange key:key value:@(sender.integerValue).stringValue];
+    else if ([kind isEqual:@"slider"]) {
+        NSSlider *slider = (NSSlider *)sender;
+        NSDictionary *s = self.styles[key];
+        double step = s[@"step"] ? [s[@"step"] doubleValue] : 1;
+        double x = slider.minValue + round((slider.doubleValue-slider.minValue)/step)*step;
+        if (s[@"floor"]) x = MAX(x,[s[@"floor"] doubleValue]);
+        if (s[@"ceiling"]) x = MIN(x,[s[@"ceiling"] doubleValue]);
+        slider.doubleValue = MIN(slider.maxValue, MAX(slider.minValue,x));
+        [self send:VUIChange key:key value:@(slider.doubleValue).stringValue];
+    }
     else if ([kind isEqual:@"segments"])
         [self send:VUIChange key:key value:@([(NSSegmentedControl *)sender selectedSegment]).stringValue];
     else if ([kind isEqual:@"select"])
@@ -181,14 +318,32 @@
     else [self send:VUIClick key:key value:@""];
 }
 
+- (NSString *)limited:(NSString *)string key:(NSString *)key {
+    NSUInteger limit = [self.styles[key][@"limit"] integerValue];
+    if (!limit || string.length <= limit) return string;
+    __block NSUInteger count = 0, end = 0;
+    [string enumerateSubstringsInRange:NSMakeRange(0,string.length) options:NSStringEnumerationByComposedCharacterSequences
+        usingBlock:^(NSString *part, NSRange range, NSRange enclosing, BOOL *stop) {
+            end = NSMaxRange(range);
+            if (++count == limit) *stop = YES;
+        }];
+    return [string substringToIndex:end];
+}
 - (void)controlTextDidChange:(NSNotification *)note {
     NSTextField *field = note.object;
-    if (![(NSTextView *)field.currentEditor hasMarkedText])
-        [self send:VUIChange key:field.identifier value:field.stringValue];
+    if (![(NSTextView *)field.currentEditor hasMarkedText]) {
+        NSString *value = [self limited:field.stringValue key:field.identifier];
+        if (![value isEqual:field.stringValue]) field.stringValue = value;
+        [self send:VUIChange key:field.identifier value:value];
+    }
 }
 
 - (void)textDidChange:(NSNotification *)note {
     NSTextView *editor = note.object;
-    if (!editor.hasMarkedText) [self send:VUIChange key:editor.identifier value:editor.string];
+    if (!editor.hasMarkedText) {
+        NSString *value = [self limited:editor.string key:editor.identifier];
+        if (![value isEqual:editor.string]) editor.string = value;
+        [self send:VUIChange key:editor.identifier value:value];
+    }
 }
 @end

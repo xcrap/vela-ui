@@ -1,0 +1,51 @@
+import desktop
+
+// Public: Compose canvas commands in order. Save/restore scopes clip and alpha.
+fn box(color: string, x: u64, y: u64, w: u64, h: u64) -> string {
+    return "R " + color + " " + text(x) + " " + text(y) + " " + text(w) + " " + text(h) + "\n"
+}
+fn cubic(color: string, points: string) -> string { return "C " + color + " " + points + "\n" }
+fn quadratic(color: string, points: string) -> string { return "Q " + color + " " + points + "\n" }
+fn arc(color: string, x: u64, y: u64, radius: u64, start: u64, end: u64) -> string {
+    return "A " + color + " " + text(x) + " " + text(y) + " " + text(radius) + " " + text(start) + " " + text(end) + "\n"
+}
+fn pen(width: f64) -> string { return "width " + text(width) + "\n" }
+fn alpha(value: f64) -> string { return "alpha " + text(value) + "\n" }
+fn clip(x: u64, y: u64, w: u64, h: u64) -> string {
+    return "clip " + text(x) + " " + text(y) + " " + text(w) + " " + text(h) + "\n"
+}
+fn layer(commands: string) -> string { return "save\n" + commands + "restore\n" }
+fn gradient(mut v: stringVector, start: string, stop: string) {
+    desktop.style(mut v, "from", start)
+    desktop.style(mut v, "to", stop)
+}
+fn shadow(mut v: stringVector) { desktop.style(mut v, "shadow", "1") }
+
+// A pass reads previously produced textures. The final-use table lets a
+// renderer recycle each texture after its last dependency is consumed.
+fn plan(outputs: stringVector, inputs: stringVector, mut last: vector) -> Result {
+    if outputs.len != inputs.len { return failure("incomplete render pass") }
+    known = dict()
+    clear(mut last)
+    for i in 0..outputs.len {
+        input = inputs[i]
+        output = outputs[i]
+        if output == "" || hasKey(known, output) { return failure("duplicate render output: " + output) }
+        if input != "" {
+            if !hasKey(known, input) { return failure("unavailable texture: " + input) }
+            last[known[input]] = i
+        }
+        known[output] = i
+        push(mut last, i)
+    }
+    return success("")
+}
+
+fn shader(mut v: stringVector, key: string, label: string, source: string, height: u64) {
+    desktop.node(mut v, "shader", key, label, source, 0, height)
+}
+enum Material { Sidebar, Popover, Hud }
+// Public: Draw this as the first child of a stack, behind its content.
+fn material(mut v: stringVector, key: string, value: Material, height: u64) {
+    desktop.node(mut v, "material", key, "", text(u64(value)), 0, height)
+}

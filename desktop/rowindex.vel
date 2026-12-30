@@ -1,0 +1,94 @@
+import desktop
+
+// Public: Fenwick tree of positive row heights in points. Row numbers and
+// offsets are zero-based. Build once, then use resize for a single change.
+fn build(rows: vector, mut tree: vector) -> Result {
+    total = 0
+    for height in rows {
+        if height == 0 || height >= desktop.grow - total { return failure("invalid row height") }
+        total = total + height
+    }
+    clear(mut tree)
+    push(mut tree, 0)
+    for height in rows { push(mut tree, height) }
+    for i in 1..tree.len {
+        parent = i + (i & (0 - i))
+        if parent < tree.len { tree[parent] = tree[parent] + tree[i] }
+    }
+    return success("")
+}
+
+// Sum [0, row). The past-the-end position is the total height.
+fn offset(tree: vector, row: u64) -> u64 {
+    if row >= tree.len { fail("row outside height index") }
+    i = row
+    y = 0
+    while i != 0 {
+        y = y + tree[i]
+        i = i & (i - 1)
+    }
+    return y
+}
+
+fn locate(tree: vector, point: u64) -> u64 {
+    bit = 1
+    while bit < tree.len { bit = bit * 2 }
+    i = 0
+    remaining = point
+    while bit > 0 {
+        next = i + bit
+        if next < tree.len && tree[next] <= remaining {
+            remaining = remaining - tree[next]
+            i = next
+        }
+        bit = bit / 2
+    }
+    return i
+}
+
+// Public: Return the corrected scroll position with the same row at the top.
+// Clamp the anchor when the row containing it gets shorter.
+fn resize(mut tree: vector, row: u64, height: u64, top: u64) -> Result<u64> {
+    if tree.len < 2 || row >= tree.len - 1 { return failure("unknown row") }
+    total = offset(tree, tree.len - 1)
+    start = offset(tree, row)
+    stop = offset(tree, row + 1)
+    old = stop - start
+    if height == 0 || height >= desktop.grow - (total - old) { return failure("invalid row height") }
+    i = row + 1
+    while i < tree.len {
+        tree[i] = tree[i] - old + height
+        i = i + (i & (0 - i))
+    }
+    if top >= total { return success(total - old + height) }
+    if top >= stop { return success(top - old + height) }
+    if top >= start + height { return success(start + height - 1) }
+    return success(top)
+}
+
+// Public: Return the latest section start at the viewport edge. Keep its
+// heading above the scroll view. Section starts must be sorted and begin at 0.
+fn section(tree: vector, starts: vector, top: u64) -> Result<u64> {
+    if starts.len == 0 || starts[0] != 0 || tree.len < 2 || starts[starts.len - 1] >= tree.len - 1 {
+        return failure("invalid sections")
+    }
+    return success(desktop.rowAt(starts, locate(tree, top)))
+}
+
+fn list(mut v: stringVector, key: string, tree: vector, viewport: u64, point: u64) -> Result<desktop.Range> {
+    if tree.len == 0 || viewport == 0 || viewport >= desktop.grow { return failure("invalid viewport") }
+    extent = offset(tree, tree.len - 1)
+    top = 0
+    if extent > viewport {
+        top = point
+        if top > extent - viewport { top = extent - viewport }
+    }
+    first = locate(tree, top)
+    if first > 0 { first = first - 1 }
+    stop = locate(tree, top + viewport - 1) + 2
+    if stop >= tree.len { stop = tree.len - 1 }
+    desktop.scroll(mut v, key, 0, viewport)
+    desktop.set(mut v, desktop.data, "virtual")
+    desktop.spacer(mut v, key + ".above", 0, offset(tree, first))
+    return success(desktop.Range(first, stop, extent - offset(tree, stop)))
+}

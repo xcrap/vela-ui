@@ -1,16 +1,26 @@
 # Vela UI
 
-Build a native macOS window in Vela or compose a self-contained [HTML report](#html-reports). Desktop apps own their data, describe the view in Vela and receive one event at a time. Vela computes the layout. The [AppKit adapter](native/) supplies native controls, text editing, accessibility labels and the event queue.
+Write the state, event handlers, layout and drawing for an app in Vela. Run it in a native macOS window, a browser on your machine or a Qt window. The built-in [HTML report module](#html-reports) also works on its own.
 
-<img src="docs/trail-pack.png" width="420" alt="Trail Pack, a Vela packing checklist with Mount Pico drawn on a canvas">
+[![Vela Admin with story filters, author and publication columns, and page navigation](docs/admin.png)](desktop/admin.vel)
 
 ## Run the examples
 
-Use a [full Vela workspace](https://github.com/xcrap/vela/blob/main/docs/workspace.md) on Apple Silicon macOS with Xcode Command Line Tools and Rust installed. The package launcher explicitly selects the [legacy Vela driver](https://github.com/xcrap/vela/blob/main/docs/bootstrap.md#legacy-compiler) for custom native linking. The portable layout and motion tests use the standalone Vela compiler.
+Start with a [full Vela workspace](https://github.com/xcrap/vela/blob/main/docs/workspace.md). The browser preview uses Python 3 and the workspace compiler. Run this from the workspace root and open the local address it prints.
 
 ```sh
 git clone --recurse-submodules https://github.com/xcrap/vela.git
 cd vela
+packages/vela-ui/ui web packages/vela-ui/desktop/admin.vel
+```
+
+On Apple Silicon macOS with Xcode Command Line Tools and Rust, use `ui run` for AppKit. The launcher selects the [legacy driver](https://github.com/xcrap/vela/blob/main/docs/bootstrap.md#legacy-compiler) for custom native linking. Each command runs until you close its windows.
+
+```sh
+packages/vela-ui/ui run packages/vela-ui/desktop/admin.vel
+packages/vela-ui/ui run packages/vela-ui/desktop/widgets.vel
+packages/vela-ui/ui run packages/vela-ui/desktop/multi.vel
+packages/vela-ui/ui run packages/vela-ui/desktop/gpu.vel
 packages/vela-ui/ui run packages/vela-ui/desktop/counter.vel
 packages/vela-ui/ui run packages/vela-ui/desktop/checklist.vel
 packages/vela-ui/ui run packages/vela-ui/desktop/gallery.vel
@@ -19,10 +29,23 @@ packages/vela-ui/ui run packages/vela-ui/desktop/list.vel
 
 | Example | Try it |
 | --- | --- |
+| [Vela Admin](desktop/admin.vel) | Edit stories, sort columns, save a filter and undo a bulk archive. |
+| [Components](desktop/widgets.vel) | Try a stepped slider, edit a shared document and drag over a canvas. |
+| [Windows](desktop/multi.vel) | Change shared state from a document and a floating inspector. |
+| [Metal](desktop/gpu.vel) | Switch between two fragment shaders on a Metal-capable Mac. |
 | [Counter](desktop/counter.vel) | Press Return to increment and Command-R to reset. |
 | [Trail Pack](desktop/checklist.vel) | Add an item, press Return, check it, filter the list and switch themes. See [the state updates and drawing](desktop/trip.vel). |
 | [Spring lab](desktop/gallery.vel) | Change the response and damping, then reverse direction with Command-L and Command-R. Write notes in a multiline editor. |
+| [Expandable sections](desktop/sections.vel) | Scroll through 10,000 recordings, expand a row and follow the pinned session heading. |
 | [10,000 rows](desktop/list.vel) | Check an item, scroll away and return. Only the visible range and a small margin have controls. |
+
+### Try Vela Admin
+
+Choose **New story** (⌘N) to edit the title, author, topic and publication status. Search with ⌘F or choose a status. Click a heading to sort. **Save current view** remembers one named search, status and sort order. **Columns** controls visibility and the order of Topic and Author. Open **Commands** (⌘K) and type part of a command, then press Return. **Settings** switches appearance and row density.
+
+Check a row, choose **Select all matches**, then uncheck one on another page. Archive the selection and choose **Undo**. The app keeps selection by story ID across pages. Resize the window to see the navigation collapse and bylines move under story titles.
+
+The example starts with local sample data. The Mac app keeps edits and preferences in user defaults. Browser and Qt sessions keep them in memory. There is no remote CMS. See [the application guide](docs/desktop.md) for the architecture, portable hosts, mobile views and platform limits.
 
 ### Your first window
 
@@ -67,11 +90,11 @@ fn main() {
 }
 ```
 
-To keep a binary or a locally signed Finder app, use a fresh destination. The app command uses ad hoc signing for local use. Distribution signing and notarization are separate steps.
+To keep a binary or a locally signed Finder app, use a fresh destination. The app command uses ad hoc signing for local use. The launcher uses a same-name SVG next to the entry file for the app icon when present. Distribution signing and notarization are separate steps.
 
 ```sh
 packages/vela-ui/ui build packages/vela-ui/desktop/counter.vel -o .build/counter
-packages/vela-ui/ui app packages/vela-ui/desktop/checklist.vel -o ".build/Trail Pack.app" --id org.example.trailpack
+packages/vela-ui/ui app packages/vela-ui/desktop/admin.vel -o ".build/Vela Admin.app" --id org.example.velaadmin
 ```
 
 ## Desktop API
@@ -101,17 +124,18 @@ For a virtual list, call `desktop.list` with the row count, row height, viewport
 - `window.theme(desktop.Theme.System)` follows the system. Choose `Light` or `Dark` to override it. Use `window.fullscreen()` to toggle full screen and `window.quit()` to close.
 - [`motion.advance`](desktop/motion.vel) integrates position and velocity. Pass elapsed time from `window.milliseconds()` and `window.reducedMotion()` to respect the user's motion preference.
 
-This release supports one Apple Silicon macOS window per process. Its initial content size is the minimum size. The examples keep data in memory. Rendering uses AppKit and Core Animation. Other native window backends, multiple windows and custom GPU pipelines are outside this release.
+Use [`kit`](desktop/kit.vel) for application controls, [`theme`](desktop/theme.vel) for semantic colors and [`table`](desktop/table.vel) for sorting, paging and selection. The [application guide](docs/desktop.md) covers reusable views, variable row heights, multiple windows, animation, actions and host services.
 
 ## Testing
 
 ```sh
 ./vela run packages/vela-ui/desktop/desktop_test.vel
+./vela run packages/vela-ui/desktop/features.vel
 python3 -B packages/vela-ui/tests/desktop.py
 python3 -B packages/vela-ui/tests/ui.py
 ```
 
-The first command exercises geometry, validation, list boundaries, checklist state and motion without a display. The Python desktop suite also builds, drives and inspects AppKit controls on macOS. Offscreen snapshots require a macOS graphical session. They use settled motion and never open a visible window.
+The Vela programs exercise geometry, lists, selection, editing, motion and event handling without a display. The Python desktop suite also builds, drives and inspects AppKit controls on macOS. Offscreen snapshots require a macOS graphical session. They use settled motion and never open a visible window.
 
 ```sh
 printf '%s\n' '[{"key":"add"},{"shortcut":"return"},{"width":500,"height":240}]' > .build/actions.json
@@ -119,6 +143,8 @@ packages/vela-ui/ui run packages/vela-ui/desktop/counter.vel --snapshot .build/c
 ```
 
 Omit `--replay` for the first frame. Each action activates a key, supplies a string `value`, triggers a shortcut, or resizes the window. To submit a field, include `"submit":true`. A virtual scroll view takes a vertical offset as its value. The optional JSON inspection records the final native controls, labels, values and geometry. See [the integration tests](tests/desktop.py) for exact examples.
+
+Run `packages/vela-ui/ui audit .build/tree.json --pixels --strict` to check the captured hierarchy. For optional integration tests use `python3 -B packages/vela-ui/tests/qt_host.py` with PySide6 Essentials or `node packages/vela-ui/tests/browser.cjs` with Playwright, Chromium and WebKit installed.
 
 ## HTML reports
 

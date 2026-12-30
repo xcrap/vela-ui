@@ -1,0 +1,37 @@
+import desktop
+import window
+
+fn draw(name: string, count: u64) -> Result {
+    v = stringVector()
+    desktop.column(mut v, "root", 12, 16)
+    desktop.title(mut v, "count", name + " · " + text(count), 20)
+    desktop.button(mut v, "add", "Add one")
+    desktop.end(mut v)
+    return window.show(v)
+}
+
+fn main() {
+    window.open("Document", 380, 160)?
+    draw("Document", 0)?
+    window.create("tools", "Inspector", 240, 120, window.Kind.Panel)?
+    draw("Inspector", 0)?
+    count = 0
+    mainOpen = true
+    toolsOpen = true
+    while mainOpen || toolsOpen {
+        e = window.wait()?
+        name = window.current()?
+        if e.action == desktop.Action.Close {
+            if name == "tools" { toolsOpen = false }
+            else { mainOpen = false }
+        } else if e.key == "add" { count = count + 1 }
+        if mainOpen {
+            window.select("main")?
+            draw("Document", count)?
+        }
+        if toolsOpen {
+            window.select("tools")?
+            draw("Inspector", count)?
+        }
+    }
+}

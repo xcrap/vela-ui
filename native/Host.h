@@ -3,14 +3,36 @@
 
 // Matches desktop.Action. Events own their strings until Vela retrieves them.
 typedef NS_ENUM(NSUInteger, VUIAction) {
-    VUIClick, VUIChange, VUISubmit, VUITimer, VUIResize, VUIClose, VUIScroll
+    VUIClick, VUIChange, VUISubmit, VUITimer, VUIResize, VUIClose, VUIScroll,
+    VUIDismiss, VUIMenu, VUIPointer, VUIDrag, VUIHover, VUIWheel, VUIKey, VUIFocus, VUIFile, VUIFrame, VUIRequestClose, VUIWake
 };
 
+@interface VUIShader : NSImageView
+- (NSString *)render:(NSString *)source;
+@end
 @interface VUIGroup : NSView
+@property NSGradient *gradient;
 @end
 
 @interface VUIHost : NSObject <NSWindowDelegate, NSTextFieldDelegate, NSTextViewDelegate>
 @property NSWindow *window;
+@property NSString *name;
+@property NSString *modal;
+@property NSString *returnFocus;
+@property NSString *lastFocus;
+@property BOOL confirmClose;
+@property BOOL watchFocus;
+@property NSMutableDictionary<NSString *, NSDictionary *> *styles;
+@property NSMutableDictionary<NSString *, NSArray *> *patches;
+@property NSMutableDictionary<NSString *, NSString *> *bindings;
+@property NSMutableDictionary<NSString *, id> *sources, *terminals, *hotkeys;
+@property NSUInteger updates, mounts, frames;
+@property BOOL hasFocus;
+@property NSView *capture;
+@property id displayLink;
+@property NSString *frameKey;
+@property NSPopover *popover;
+@property NSMutableDictionary *preferences;
 @property NSMutableDictionary<NSString *, NSView *> *views;
 @property NSMutableDictionary<NSString *, NSString *> *kinds;
 @property NSMutableSet<NSString *> *seen;
@@ -24,9 +46,23 @@ typedef NS_ENUM(NSUInteger, VUIAction) {
 @property BOOL closed;
 @property NSString *snapshot;
 @property NSString *inspection;
+@property NSBitmapImageRep *inspectionBitmap;
 @property NSArray *steps;
 @property NSUInteger step;
 - (void)send:(VUIAction)action key:(NSString *)key value:(NSString *)value;
+@end
+extern VUIHost *host;
+extern NSMutableDictionary<NSString *,VUIHost *> *windows;
+void VUIWakePump(void);
+vx_result VUIString(NSString *value);
+@interface VUIHost (Interaction)
+- (BOOL)allowed:(NSView *)view;
+- (BOOL)route:(NSEvent *)event;
+- (BOOL)shortcut:(NSString *)shortcut;
+- (NSString *)focused;
+- (void)resolveModal:(NSString *)key;
+- (void)menuItem:(NSMenuItem *)item;
+- (void)stopSources;
 @end
 @interface VUIHost (Controls)
 - (void)activate:(NSControl *)control;
@@ -43,4 +79,27 @@ typedef NS_ENUM(NSUInteger, VUIAction) {
 NSColor *VUIColor(NSString *value);
 @interface VUICanvas : NSView
 @property NSString *drawing;
+@property NSUInteger dropped;
 @end
+
+@interface VUIText : NSTextField
+@end
+@interface VUIButton : NSButton
+@property NSString *symbol;
+@property NSColor *ink, *hover;
+@property NSString *placement;
+@property BOOL inside;
+@property NSTrackingArea *tracking;
+@end
+NSDictionary *VUIOptions(NSString *options);
+NSString *VUIStyle(NSView *view, NSDictionary *style, BOOL animate);
+void VUIAnimate(NSView *view, NSRect prior, BOOL created, NSDictionary *style);
+void VUIRemove(NSView *view, NSDictionary *style);
+@interface VUIHost (Capture)
+- (NSString *)captureAt:(NSString *)path;
+- (NSDictionary *)inspect;
+@end
+
+void VUIEndTerminal(id session);
+vx_result VUITerminalCommand(NSString *op, NSString *key, NSString *value);
+vx_result VUIPlatform(NSString *op, NSString *key, NSString *value);

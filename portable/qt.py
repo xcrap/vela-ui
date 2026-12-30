@@ -1,0 +1,271 @@
+"""Optional native Qt host. The Vela event loop can run locally or in WSL."""
+import json
+import subprocess
+import sys
+from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
+
+
+def color(raw, fallback='transparent'):
+    if len(raw) in (6, 8) and all(ch in '0123456789abcdefABCDEF' for ch in raw):
+        return '#' + raw[6:] + raw[:6]
+    return dict(accent='#126856', secondary='#657584', surface='#FFFFFF').get(raw, fallback)
+
+
+class Canvas(W.QWidget):
+    def paintEvent(self, event):
+        painter = G.QPainter(self)
+        painter.setRenderHint(G.QPainter.Antialiasing)
+        painter.scale(self.width()/1000, self.height()/1000)
+        for line in self.picture.splitlines():
+            if len(line.split()) < 6:
+                continue
+            op, ink, *values = line.split()
+            try:
+                a = list(map(float, values))
+            except ValueError:
+                continue
+            brush = G.QColor(color(ink))
+            path = G.QPainterPath()
+            if op == 'E':
+                path.addEllipse(*a[:4])
+            elif op == 'R':
+                path.addRect(*a[:4])
+            else:
+                path.moveTo(*a[:2])
+                if op == 'C' and len(a) == 8:
+                    path.cubicTo(*a[2:])
+                else:
+                    for i in range(2, len(a)-1, 2):
+                        path.lineTo(a[i], a[i+1])
+            if op in ('C', 'L'):
+                pen = G.QPen(brush)
+                pen.setCosmetic(True)
+                pen.setWidthF(1.5)
+                painter.strokePath(path, pen)
+            else:
+                painter.fillPath(path, brush)
+        painter.end()
+
+
+class Surface(W.QWidget):
+    def __init__(self, session):
+        super().__init__()
+        self.session = session
+        self.nodes, self.kinds, self.timers = {}, {}, {}
+        self.keys = []
+        self.modal = ''
+        self.painting = True
+        state = session.state
+        self.setMinimumSize(*state.get('minimum',(state['width'],state['height'])))
+        self.resize(state['width'],state['height'])
+        self.render()
+
+    def send(self, action, key='', value=''):
+        if self.painting:
+            return
+        self.session.event(action=action, key=key, value=str(value),
+                           width=self.width(), height=self.height())
+        self.render()
+
+    def resizeEvent(self, event):
+        if not self.painting:
+            self.send(4)
+
+    def closeEvent(self, event):
+        if not self.session.state.get('closed'):
+            self.session.event(action=5)
+        event.accept()
+
+    def make(self, parent, node):
+        kind, key = node['kind'], node['key']
+        if kind in ('action', 'primary', 'button') or 'click' in node['style']:
+            widget = W.QPushButton(parent)
+            widget.clicked.connect(lambda: self.send(0, key))
+        elif kind in ('checkbox', 'toggle', 'radio'):
+            widget = W.QRadioButton(parent) if kind == 'radio' else W.QCheckBox(parent)
+            widget.clicked.connect(lambda checked: self.send(1, key, int(checked)))
+        elif kind in ('type', 'title', 'label', 'caption', 'icon', 'image'):
+            widget = W.QLabel(parent)
+            widget.setTextFormat(C.Qt.PlainText)
+        elif kind in ('search', 'field', 'password'):
+            widget = W.QLineEdit(parent)
+            if kind == 'password':
+                widget.setEchoMode(W.QLineEdit.Password)
+            widget.textEdited.connect(lambda t: self.send(1, key, t))
+            widget.returnPressed.connect(lambda: self.send(2, key, widget.text()))
+        elif kind == 'editor':
+            widget = W.QPlainTextEdit(parent)
+            widget.textChanged.connect(lambda: self.send(1, key, widget.toPlainText()))
+        elif kind in ('select', 'choice', 'segments', 'menu'):
+            widget = W.QComboBox(parent)
+            widget.activated.connect(lambda i: self.send(8 if kind == 'menu' else 1, key, i))
+        elif kind == 'slider':
+            widget = W.QSlider(C.Qt.Horizontal, parent)
+            widget.valueChanged.connect(lambda x: self.send(1, key, x))
+        elif kind in ('progress', 'spinner', 'meter'):
+            widget = W.QProgressBar(parent)
+            widget.setTextVisible(False)
+        elif kind == 'scroll':
+            widget = W.QScrollArea(parent)
+            widget.setFrameShape(W.QFrame.NoFrame)
+            widget.viewport().setAutoFillBackground(False)
+            widget.setWidget(W.QFrame())
+            widget.widget().setAutoFillBackground(False)
+            widget.setHorizontalScrollBarPolicy(C.Qt.ScrollBarAlwaysOff)
+            if node['value'] == 'virtual':
+                widget.verticalScrollBar().valueChanged.connect(lambda x: self.send(6, key, x))
+        elif kind == 'canvas':
+            widget = Canvas(parent)
+        else:
+            widget = W.QFrame(parent)
+        widget.setObjectName('node')
+        return widget
+
+    def patch(self, widget, n):
+        s, kind, value, title = n['style'], n['kind'], n['value'], n['title']
+        widget.setGeometry(n['x'], n['y'], n['w'], n['h'])
+        widget.setToolTip(n['tip'])
+        widget.setAccessibleName(s.get('label',title) or n['key'])
+        widget.setEnabled(not n['disabled'])
+        if isinstance(widget, W.QAbstractButton):
+            icon = {'plus':'+', 'chevron.left':'‹', 'chevron.right':'›', 'xmark':'×'}.get(value,'')
+            widget.setText(icon if s.get('text') == 'hidden' and icon else title.replace('&','&&'))
+            if isinstance(widget, W.QCheckBox):
+                widget.setTristate(value == '-1')
+                widget.setCheckState({'-1':C.Qt.PartiallyChecked,'1':C.Qt.Checked}.get(value,C.Qt.Unchecked))
+            elif isinstance(widget, W.QRadioButton):
+                widget.setChecked(value == '1')
+        elif isinstance(widget, W.QLabel):
+            widget.setText(title)
+            widget.setWordWrap('lines' in s)
+            widget.setAlignment(C.Qt.AlignCenter if s.get('text') == 'center' else C.Qt.AlignVCenter | C.Qt.AlignLeft)
+        elif isinstance(widget, W.QLineEdit):
+            widget.setPlaceholderText(title)
+            if kind != 'password' and widget.text() != value:
+                widget.setText(value)
+        elif isinstance(widget, W.QPlainTextEdit):
+            if widget.toPlainText() != value:
+                widget.setPlainText(value)
+        elif isinstance(widget, W.QComboBox):
+            widget.clear()
+            widget.addItems((value if kind == 'menu' else title).split('\n'))
+            widget.setCurrentIndex(-1 if kind == 'menu' else int(value))
+            widget.setPlaceholderText(title)
+        elif isinstance(widget, W.QScrollArea):
+            widget.widget().resize(n['w'], max(n['h'], n['extent']))
+        elif isinstance(widget, Canvas):
+            widget.picture = value
+            widget.update()
+        elif isinstance(widget, (W.QSlider, W.QProgressBar)):
+            widget.setRange(0, 0 if kind == 'spinner' else 100)
+            widget.setValue(int(float(value or 0)))
+        bg = color(n['fill'], {'primary':'#126856','divider':'#849099'}.get(kind, 'transparent'))
+        ink = color(n['tint'], '#FFFFFF' if kind == 'primary' or self.session.state['theme'] == 2 else '#17222B')
+        edge = color(s.get('border',''), '#ABB5BE' if kind in ('field','search','select','segments','editor','button') else 'transparent')
+        font = int(s.get('points',value if kind == 'title' else 14))
+        corner = int(s.get('radius','0'))
+        weight = 700 if s.get('face') == 'bold' or kind == 'title' else 500
+        align = 'text-align:left;padding-left:8px;' if s.get('text') == 'left' else ''
+        widget.setStyleSheet(f'#node{{color:{ink};background-color:{bg};border:1px solid {edge};'
+                             f'border-radius:{corner}px;font-size:{font}px;font-weight:{weight};{align}}}'
+                             'QPushButton#node:hover{background:#80909090;} QPushButton#node:disabled{color:#85919a;}')
+        if isinstance(widget, W.QCheckBox):
+            widget.setStyleSheet(widget.styleSheet() + ' QCheckBox::indicator{width:14px;height:14px;border:1px solid #9cacba;border-radius:4px;} QCheckBox::indicator:checked,QCheckBox::indicator:indeterminate{background:#126856;}')
+        widget.show()
+        widget.raise_()
+
+    def render(self):
+        state = self.session.state
+        if state.get('closed'):
+            self.close()
+            return
+        self.painting = True
+        self.setWindowTitle(state['title'])
+        keep = {n['key'] for n in state['nodes']}
+        self.modal = next((n['key'] for n in state['nodes'] if 'modal' in n['style']), '')
+        for shortcut in self.keys:
+            shortcut.setEnabled(False)
+            shortcut.deleteLater()
+        self.keys.clear()
+        for key in self.nodes.keys() - keep:
+            self.nodes[key].hide()
+            self.nodes.pop(key).deleteLater()
+            self.kinds.pop(key)
+        for n in state['nodes']:
+            key = n['key']
+            parent = self.nodes[n['parent']] if n['parent'] else self
+            if isinstance(parent, W.QScrollArea):
+                parent = parent.widget()
+            if self.kinds.get(key) != n['kind']:
+                if key in self.nodes:
+                    self.nodes[key].hide()
+                    self.nodes[key].deleteLater()
+                self.nodes[key] = self.make(parent, n)
+                self.kinds[key] = n['kind']
+            widget = self.nodes[key]
+            if widget.parentWidget() is not parent:
+                widget.setParent(parent)
+            self.patch(widget, n)
+        modal = self.nodes.get(self.modal)
+        for n in state['nodes']:
+            widget = self.nodes[n['key']]
+            if modal and widget != modal and not (modal.isAncestorOf(widget) or widget.isAncestorOf(modal)):
+                widget.setEnabled(False)
+            if n['shortcut'] and widget.isEnabled() and isinstance(widget, W.QAbstractButton):
+                chord = {'return':'Return', 'escape':'Escape'}.get(n['shortcut'], 'Ctrl+'+n['shortcut'])
+                self.shortcut(chord, widget.click)
+        if modal:
+            self.shortcut('Escape', lambda: self.send(7, self.modal, 'escape'))
+        else:
+            for chord, key in state['bindings'].items():
+                self.shortcut('Ctrl+'+chord, lambda k=key: self.send(13,k))
+        for op, key, value in state['effects']:
+            if op == 'focus' and key in self.nodes:
+                self.nodes[key].setFocus()
+            elif op == 'scroll' and key in self.nodes:
+                self.nodes[key].verticalScrollBar().setValue(int(value))
+            elif op in ('cancel','after','frame'):
+                if key in self.timers:
+                    self.timers.pop(key).stop()
+                if op != 'cancel':
+                    timer = self.timers[key] = C.QTimer()
+                    timer.setSingleShot(op == 'after')
+                    timer.timeout.connect(lambda k=key,a=3 if op=='after' else 16: self.send(a,k))
+                    timer.start(int(value) if op == 'after' else max(4,1000//max(1,int(value))))
+            elif op == 'fullscreen':
+                self.showNormal() if self.isFullScreen() else self.showFullScreen()
+        self.painting = False
+
+    def shortcut(self, chord, callback):
+        shortcut = G.QShortcut(G.QKeySequence(chord), self)
+        shortcut.activated.connect(callback)
+        self.keys.append(shortcut)
+
+
+class Pipe:
+    """Drive a Linux Vela executable via a child process, including wsl.exe."""
+    def __init__(self, proc):
+        self.proc = proc
+        self.state = json.loads(proc.stdout.readline())
+
+    def event(self, **args):
+        self.proc.stdin.write(json.dumps(args).encode() + b'\n')
+        self.proc.stdin.flush()
+        self.state = json.loads(self.proc.stdout.readline())
+
+
+def run(session):
+    app = W.QApplication([])
+    surface = Surface(session)
+    surface.show()
+    app.exec()
+
+
+if __name__ == '__main__':
+    if len(sys.argv) < 2:
+        raise SystemExit('expected a child command, e.g. wsl.exe .../ui pipe .../desktop/admin.vel')
+    with subprocess.Popen(sys.argv[1:], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
+        try:
+            run(Pipe(child))
+        finally:
+            child.terminate()

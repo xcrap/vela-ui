@@ -1,0 +1,46 @@
+import desktop
+import layout
+
+// Public: Check the same scene that will mount. The caller chooses whether
+// a warning should fail a test. Scroll documents can exceed their viewport.
+fn audit(v: stringVector, width: u64, height: u64, mut warnings: stringVector) -> Result {
+    frames = vector()
+    clear(mut warnings)
+    layout.compute(v, width, height, mut frames)?
+    for i in 0..(v.len / desktop.stride) {
+        a = i * desktop.stride
+        b = i * layout.stride
+        k = v[a]
+        if k == "end" || k == "space" { continue }
+        id = v[a + desktop.id]
+        w = frames[b + layout.w]
+        h = frames[b + layout.h]
+        if w == 0 || h == 0 { push(mut warnings, "hidden: " + id) }
+        wantW = frames[b + layout.width]
+        wantH = frames[b + layout.height]
+        if (wantW != desktop.grow && w < wantW) || (wantH != desktop.grow && h < wantH) {
+            push(mut warnings, "clipped: " + id)
+        }
+        if k == "button" || k == "primary" || k == "action" || k == "checkbox" || k == "field" || k == "radio" {
+            if w < 24 || h < 24 { push(mut warnings, "small target: " + id) }
+            if v[a + desktop.name] == "" && !contains(v[a + desktop.options], "label=") { push(mut warnings, "unlabelled: " + id) }
+        }
+        if k == "title" && desktop.number(v[a + desktop.data]) < 11 { push(mut warnings, "tiny text: " + id) }
+    }
+    return success("")
+}
+
+fn hoverShift(before: vector, after: vector, mut moved: vector) -> Result {
+    if before.len != after.len || before.len % layout.stride != 0 { return failure("different frame structure") }
+    clear(mut moved)
+    for i in 0..(before.len / layout.stride) {
+        for j in layout.x..(layout.h + 1) {
+            slot = i * layout.stride + j
+            if before[slot] != after[slot] {
+                push(mut moved, i)
+                break
+            }
+        }
+    }
+    return success("")
+}

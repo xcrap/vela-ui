@@ -1,0 +1,222 @@
+import desktop
+import rowindex
+import layout
+import table
+import motion
+import flow
+import stories
+import path
+import document
+import inspect
+
+fn main() {
+    v = stringVector()
+    f = vector()
+    desktop.row(mut v, "row", 0)
+    desktop.rtl(mut v)
+    desktop.label(mut v, "a", "One")
+    desktop.weight(mut v, 2)
+    desktop.label(mut v, "b", "Two")
+    desktop.end(mut v)
+    layout.compute(v, 300, 100, mut f)?
+    if f[layout.stride + layout.x] != 100 || f[layout.stride + layout.w] != 200 { fail("weighted mirrored row") }
+    clear(mut v)
+    desktop.grid(mut v, "grid", 2, 0)
+    desktop.edges(mut v, 4, 8, 6, 12)
+    desktop.label(mut v, "first", "First")
+    desktop.weight(mut v, 3)
+    desktop.label(mut v, "second", "Second")
+    desktop.end(mut v)
+    layout.compute(v, 320, 80, mut f)?
+    if f[layout.stride + layout.x] != 12 || f[layout.stride + layout.w] != 225 { fail("fractional grid") }
+    selection()?
+    documents()?
+    commands()?
+    tracks()?
+    scenes()?
+    variable()?
+    print("Vela UI component checks passed")
+}
+fn selection() -> Result {
+    m = dict()
+    rows = stringVector()
+    stories.seed(mut rows)
+    stories.validate(rows)?
+    ids = vector()
+    q = table.query(8)
+    q.column = 4
+    stories.find(rows, q, false, mut ids)
+    if ids.len != 18 { fail("unexpected seed") }
+    sel = table.fresh()
+    sel = table.reset(sel, true)
+    sel = table.mark(sel, mut m, "4", false)
+    sel = table.mark(sel, mut m, "4", false)
+    if table.count(sel, ids.len) != 17 { fail("duplicate exclusion changed selection") }
+    undo = vector()
+    stories.moveSelected(mut rows, ids, sel, m, mut undo, false)
+    stories.find(rows, q, false, mut ids)
+    if ids.len != 1 || ids[0] != 4 { fail("cross-page exclusion lost") }
+    stories.reverse(mut rows, mut undo, false)
+    q = table.order(q, 1)
+    stories.find(rows, q, false, mut ids)
+    if ids.len != 18 || ids[0] != 0 || ids[1] != 4 { fail("unstable author sort") }
+    q.page = 0 - 1
+    last = table.page(q, ids.len)
+    if last.start != 16 || last.stop != 18 { fail("invalid final page") }
+    empty = table.page(q, 0)
+    if empty.stop != 0 || empty.count != 0 { fail("empty page") }
+    if table.fold("João, AÇORES 🌊") != "joao, acores 🌊" { fail("accent search") }
+    q.search = "PICO"
+    stories.find(rows, q, false, mut ids)
+    if ids.len != 2 { fail("search") }
+    sel = table.reset(sel, false)
+    if table.selected(sel, m, "4") { fail("stale mark") }
+    cols = vector()
+    for i in 0..4 { push(mut cols, i) }
+    table.moveColumn(mut cols, 2, 0)?
+    if cols[0] != 2 || cols[1] != 0 || cols[2] != 1 { fail("column move") }
+    bad = table.moveColumn(mut cols, 4, 1)
+    if bad.ok || cols[0] != 2 { fail("invalid column move") }
+    return success("")
+}
+
+fn documents() -> Result {
+    data = stringVector()
+    push(mut data, "Café 🌊\n12:")
+    push(mut data, "")
+    encoded = stories.pack(data)
+    stories.unpack(encoded, mut data)?
+    bad = stories.unpack("7:bad", mut data)
+    if bad.ok || data.len != 2 || data[0] != "Café 🌊\n12:" { fail("unsafe data restore") }
+    old = document.Document("🌊 coast", 0)
+    change = document.difference(old, "🌴 coast")?
+    updated = document.splice(old, change)?
+    if updated.value != "🌴 coast" { fail("shared scalar prefix") }
+    stale = document.splice(updated, change)
+    partial = document.splice(old, document.Change(0, 0, 2, ""))
+    if stale.ok || partial.ok { fail("invalid edit accepted") }
+    selection = document.adjust(document.Selection(2, 5), document.Change(0, 1, 4, "A"))
+    if selection.anchor != 2 || selection.cursor != 3 { fail("selection remap") }
+    return success("")
+}
+
+fn commands() -> Result {
+    tickets = dict()
+    old = flow.issue(mut tickets, "query")
+    newID = flow.issue(mut tickets, "query")
+    if flow.accept(mut tickets, "query", old) || !flow.accept(mut tickets, "query", newID) || flow.accept(mut tickets, "query", newID) {
+        fail("late event accepted")
+    }
+    queue = stringVector()
+    flow.notify(mut queue, "a", "One")
+    flow.notify(mut queue, "b", "Two")
+    if queue[3] != "One" { fail("lost first message") }
+    flow.dismiss(mut queue)
+    if queue.len != 2 || queue[1] != "Two" { fail("lost second message") }
+    e = desktop.event(desktop.Action.Click, "a/submit", "")
+    local = desktop.local(e, "a")?
+    if local.key != "submit" { fail("scope mapping") }
+    wrong = desktop.local(e, "ab")
+    if wrong.ok { fail("scope leaked") }
+    return success("")
+}
+fn tracks() -> Result {
+    slots = dict()
+    values = vector()
+    first = motion.track(mut slots, mut values, "x", 0.0, 20.0, 16, 300, false)
+    names = stringVector()
+    words = vector()
+    motion.exportTracks(slots, values, mut names, mut words)
+    restored = dict()
+    next = vector()
+    motion.restoreTracks(names, words, mut restored, mut next)?
+    after = motion.track(mut restored, mut next, "x", 0.0, 0.0, 0, 300, false)
+    if after.velocity != first.velocity || after.position != first.position { fail("motion handoff") }
+    clock = motion.step(motion.Clock(3, 0, 1.0, false), 23)
+    clock = motion.tick(clock, 9000)
+    if clock.time != 23 { fail("paused clock advanced") }
+    outputs = stringVector()
+    inputs = stringVector()
+    last = vector()
+    push(mut outputs, "b")
+    push(mut inputs, "a")
+    bad = path.plan(outputs, inputs, mut last)
+    if bad.ok { fail("missing texture accepted") }
+    inputs[0] = ""
+    push(mut outputs, "a")
+    push(mut inputs, "b")
+    path.plan(outputs, inputs, mut last)?
+    if last[0] != 1 { fail("release before last use") }
+    return success("")
+}
+
+fn scenes() -> Result {
+    offsets = vector()
+    newOffsets = vector()
+    rows = vector()
+    for i in 1..5 { push(mut rows, i * 10) }
+    desktop.heights(rows, mut offsets)?
+    rows[0] = 50
+    desktop.heights(rows, mut newOffsets)?
+    if desktop.anchor(offsets, newOffsets, 33) != 73 { fail("row anchor moved") }
+    rows[0] = desktop.grow
+    tooLarge = desktop.heights(rows, mut newOffsets)
+    if tooLarge.ok { fail("bad row height") }
+    v = stringVector()
+    span = desktop.variableList(mut v, "list", offsets, 10, 0 - 1)?
+    if span.limit != 4 || span.first != 2 { fail("variable overscan") }
+    clear(mut v)
+    fragment = stringVector()
+    desktop.button(mut fragment, "add", "Add")
+    desktop.row(mut v, "root", 0)
+    desktop.attach(mut v, "left", fragment)
+    desktop.attach(mut v, "right", fragment)
+    desktop.end(mut v)
+    issues = stringVector()
+    inspect.audit(v, 120, 40, mut issues)?
+    if issues.len != 0 { fail("valid reusable fragment") }
+    prior = stringVector()
+    frames = vector()
+    layout.cached(v, 120, 40, mut prior, mut frames)?
+    v[desktop.stride + desktop.name] = "Updated"
+    if !layout.reusable(v, 120, 40, prior, frames) { fail("text edit invalidated geometry") }
+    v[desktop.stride + desktop.id] = "right/add"
+    invalid = layout.cached(v, 120, 40, mut prior, mut frames)
+    if invalid.ok { fail("cached duplicate key") }
+    v[desktop.stride + desktop.id] = "left/add"
+    inspect.audit(v, 12, 12, mut issues)?
+    if issues.len < 2 { fail("missed tiny targets") }
+    return success("")
+}
+
+fn variable() -> Result {
+    rows = vector()
+    for i in 0..123 { push(mut rows, i % 17 + 1) }
+    tree = vector()
+    rowindex.build(rows, mut tree)?
+    plain = vector()
+    starts = vector()
+    push(mut starts, 0)
+    push(mut starts, 60)
+    for i in 0..25 {
+        desktop.heights(rows, mut plain)?
+        top = plain[84] + 1
+        height = 30 + i
+        row = i * 4
+        corrected = rowindex.resize(mut tree, row, height, top)?
+        rows[row] = height
+        desktop.heights(rows, mut plain)?
+        if corrected != plain[84] + 1 { fail("incorrect anchor") }
+        if rowindex.section(tree, starts, corrected)? != 1 { fail("unpinned header") }
+        for j in 0..plain.len {
+            if rowindex.offset(tree, j) != plain[j] || rowindex.locate(tree, plain[j]) != j { fail("incorrect indexed height") }
+        }
+    }
+    end = rowindex.offset(tree, rows.len)
+    bad = rowindex.resize(mut tree, 3, 0, 0)
+    if bad.ok || rowindex.offset(tree, rows.len) != end { fail("corrupt height after rejected update") }
+    v = stringVector()
+    span = rowindex.list(mut v, "list", tree, 90, 0 - 1)?
+    if span.limit != rows.len || span.below != 0 { fail("incorrect last row") }
+    return success("")
+}

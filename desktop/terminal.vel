@@ -1,0 +1,23 @@
+import desktop
+import window
+
+// Public: Optional local PTY. The app supplies a trusted executable path.
+// Never launch a program on render. Send input only in response to the user.
+// Wake messages carry the session key and the latest screen text.
+fn start(key: string, executable: string) -> Result { return window.uiService("terminal.start", key, executable) }
+fn inputText(key: string, input: string) -> Result { return window.uiService("terminal.write", key, input) }
+fn close(key: string) -> Result { return window.uiService("terminal.close", key, "") }
+fn resize(key: string, cols: u64, rows: u64) -> Result {
+    return window.uiService("terminal.resize", key, text(cols) + " " + text(rows))
+}
+fn pane(mut v: stringVector, key: string, output: string, input: string, height: u64) {
+    desktop.column(mut v, key, 8, 10)
+    desktop.size(mut v, 0, height)
+    desktop.background(mut v, "151B20")
+    desktop.editor(mut v, key + ".output", "Terminal output", output, desktop.grow)
+    desktop.disabled(mut v, true)
+    desktop.style(mut v, "terminal", "1")
+    desktop.field(mut v, key + ".input", "Input", input)
+    desktop.font(mut v, 13, "mono")
+    desktop.end(mut v)
+}

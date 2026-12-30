@@ -4,6 +4,8 @@ set -eu
 pkg=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH= cd -- "$pkg/../.." && pwd)
 usage() {
+    echo 'packages/vela-ui/ui audit TREE.json [--pixels] [--strict]'
+    echo 'packages/vela-ui/ui web|qt|replay|pipe FILE.vel [--port N | --steps JSON]'
     echo 'packages/vela-ui/ui run FILE.vel [ARGS...]'
     echo 'packages/vela-ui/ui build FILE.vel -o EXECUTABLE'
     echo 'packages/vela-ui/ui app FILE.vel -o NAME.app --id org.example.name'
@@ -11,6 +13,10 @@ usage() {
 fail() { echo "vela-ui: $*" >&2; exit 2; }
 case "${1-}" in -h|--help) usage; exit 0 ;; esac
 [ "$#" -ge 2 ] || { usage >&2; exit 2; }
+case "$1" in
+    audit) shift; exec python3 -B "$pkg/portable/audit.py" "$@" ;;
+    web|qt|replay|pipe) exec python3 -B "$pkg/portable/host.py" "$@" ;;
+esac
 [ "$(uname -sm)" = "Darwin arm64" ] || fail "windows require Apple Silicon macOS"
 [ -x "$root/vela" ] || fail "run from the full Vela workspace with packages/vela-ui checked out"
 mode=$1
@@ -44,7 +50,7 @@ trap 'rm -rf "$stage"' EXIT
 trap 'exit 1' HUP INT TERM
 (cd "$root" && VELA_DRIVER=legacy ./vela asm "$entry" -o "$stage/app.s")
 /usr/bin/clang -arch arm64 -O2 -fobjc-arc -fmodules -I"$root/packages/vela/src" \
-    "$stage/app.s" "$pkg"/native/*.m -framework AppKit -framework QuartzCore -o "$stage/app"
+    "$stage/app.s" "$pkg"/native/*.m -framework Carbon -framework Security -framework UserNotifications -framework Metal -framework AppKit -framework QuartzCore -o "$stage/app"
 case "$mode" in
     run) "$stage/app" "$@" ;;
     build)
@@ -62,6 +68,21 @@ case "$mode" in
         plutil -insert CFBundleExecutable -string VelaApp "$plist"
         plutil -insert CFBundlePackageType -string APPL "$plist"
         plutil -insert CFBundleVersion -string 1 "$plist"
+        icon=${entry%.vel}.svg
+        if [ -f "$icon" ]; then
+            icons="$stage/Vela.iconset"
+            mkdir -p "$icons" "$contents/Resources"
+            for points in 16 32 128 256 512; do
+                for factor in 1 2; do
+                    pixels=$((points * factor))
+                    suffix=""
+                    if [ "$factor" -eq 2 ]; then suffix="@2x"; fi
+                    sips -s format png -z "$pixels" "$pixels" "$icon" --out "$icons/icon_${points}x$points$suffix.png" >/dev/null
+                done
+            done
+            iconutil -c icns "$icons" -o "$contents/Resources/Vela.icns"
+            plutil -insert CFBundleIconFile -string "Vela.icns" "$plist"
+        fi
         codesign --force --sign - --timestamp=none "$bundle"
         codesign --verify --strict "$bundle"
         mkdir "$output"

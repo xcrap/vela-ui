@@ -1,0 +1,100 @@
+// Public: Alternative window module staged by "ui web" and "ui qt".
+// Values stay length-delimited even if the application draws newlines.
+import desktop
+import layout
+
+fn field(s: string) -> string { return text(s.len) + ":" + s }
+fn send(op: string, key: string, value: string) {
+    print("@vela " + field(op) + field(key) + field(value))
+}
+fn reply() -> Result { return readFile(arg(1)) }
+fn ask(op: string) -> u64 {
+    send(op, "", "")
+    data = reply()
+    if !data.ok { fail(data.error) }
+    return desktop.number(data.value)
+}
+fn width() -> u64 { return ask("width") }
+fn height() -> u64 { return ask("height") }
+fn milliseconds() -> u64 { return ask("clock") }
+fn reducedMotion() -> bool { return ask("reduced") == 1 }
+fn open(title: string, w: u64, h: u64) -> Result {
+    if w == 0 || h == 0 || w > 16384 || h > 16384 { return failure("invalid viewport") }
+    send("open", title, text(w) + " " + text(h))
+    return success("")
+}
+fn theme(t: desktop.Theme) { send("theme", "", text(u64(t))) }
+fn focus(key: string) { send("focus", key, "") }
+fn after(key: string, ms: u64) { send("after", key, text(ms)) }
+fn fullscreen() { send("fullscreen", "", "") }
+fn quit() { send("quit", "", "") }
+fn bind(chord: string, key: string) -> Result { send("bind", chord, key)
+    return success("") }
+fn scrollTo(key: string, offset: u64) -> Result { send("scroll", key, text(offset))
+    return success("") }
+fn announce(message: string) -> Result { send("announce", "", message)
+    return success("") }
+fn cancel(key: string) -> Result { send("cancel", key, "")
+    return success("") }
+fn frame(key: string, fps: u64) -> Result { send("frame", key, text(fps))
+    return success("") }
+fn load(key: string) -> Result { send("load", key, "")
+    return reply() }
+fn save(key: string, value: string) -> Result { send("save", key, value)
+    return success("") }
+fn uiService(op: string, key: string, value: string) -> Result {
+    if op == "capabilities" { return success("stream controls replay") }
+    if op == "minimum" {
+        send(op, key, value)
+        return success("")
+    }
+    if op == "title" || op == "send" {
+        send(op, key, value)
+        return success("")
+    }
+    return failure("desktop service unavailable on portable host: " + op)
+}
+
+fn show(v: stringVector) -> Result {
+    frames = vector()
+    layout.compute(v, width(), height(), mut frames)?
+    return mount(v, frames)
+}
+fn nextCached(v: stringVector, mut previous: stringVector, mut frames: vector) -> Result<desktop.Event> {
+    layout.cached(v, width(), height(), mut previous, mut frames)?
+    mount(v, frames)?
+    return wait()
+}
+fn mount(v: stringVector, frames: vector) -> Result {
+    out = stringVector()
+    for i in 0..(v.len / desktop.stride) {
+        a = i * desktop.stride
+        if v[a] == "end" { continue }
+        b = i * layout.stride
+        parent = ""
+        if i != 0 { parent = v[frames[b + layout.parent] / layout.stride * desktop.stride + desktop.id] }
+        push(mut out, field(v[a]) + field(v[a + desktop.id]) + field(parent))
+        push(mut out, field(v[a + desktop.name]) + field(v[a + desktop.data]))
+        for j in layout.x..(layout.h + 1) { push(mut out, field(text(frames[b+j]))) }
+        push(mut out, field(text(frames[b + layout.natural])))
+        for j in desktop.tint..(desktop.options + 1) { push(mut out, field(v[a + j])) }
+    }
+    send("show", "", joinText(out, ""))
+    return success("")
+}
+fn wait() -> Result<desktop.Event> {
+    send("wait", "", "")
+    data = reply()?
+    i = 0
+    while i < data.len && data[i] != '\n' { i = i + 1 }
+    j = i + 1
+    while j < data.len && data[j] != '\n' { j = j + 1 }
+    if j >= data.len { return failure("invalid portable event") }
+    kind = desktop.number(slice(data, 0, i)?)
+    if kind >= desktop.Action.len { return failure("invalid portable action") }
+    return success(desktop.event(desktop.Action(kind), slice(data, i+1, j)?, slice(data, j+1, data.len)?))
+}
+fn next(v: stringVector) -> Result<desktop.Event> {
+    show(v)?
+    return wait()
+}

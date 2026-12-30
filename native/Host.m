@@ -1,18 +1,28 @@
 #import "Host.h"
 
-static VUIHost *host;
+VUIHost *host;
+NSMutableDictionary<NSString *, VUIHost *> *windows;
+void VUIWakePump(void) {
+    [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint
+       modifierFlags:0 timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
+}
 
-static vx_result result(NSString *value) {
+vx_result VUIString(NSString *value) {
     return vx_ok(value.UTF8String, [value lengthOfBytesUsingEncoding:NSUTF8StringEncoding]);
 }
 
 @implementation VUIHost
 - (void)send:(VUIAction)action key:(NSString *)key value:(NSString *)value {
     if (self.rendering || self.closed) return;
+    if ((action == VUIHover || action == VUIDrag) && [self.events.lastObject.firstObject integerValue] == action &&
+        [self.events.lastObject[1] isEqual:key]) [self.events removeLastObject];
     if (action == VUIScroll && [self.events.lastObject.firstObject integerValue] == VUIScroll &&
         [self.events.lastObject[1] isEqual:key]) [self.events removeLastObject];
     if (action == VUIResize && [self.events.lastObject.firstObject integerValue] == VUIResize) return;
-    [self.events addObject:@[@(action), key, value]];
+    NSView *source = self.views[key];
+    BOOL bound = action <= VUISubmit || (action >= VUIScroll && action <= VUIWheel);
+    if (source && bound && ![self allowed:source]) return;
+    [self.events addObject:@[@(action), key, value, (bound && source) ? source : NSNull.null]];
 }
 - (void)scrolled:(NSNotification *)note {
     NSClipView *clip = note.object;
@@ -21,7 +31,12 @@ static vx_result result(NSString *value) {
     [self send:VUIScroll key:key value:@((NSInteger)MAX(0,clip.bounds.origin.y)).stringValue];
 }
 - (void)windowDidResize:(NSNotification *)note { [self send:VUIResize key:@"" value:@""]; }
-- (void)windowWillClose:(NSNotification *)note { self.closed = YES; }
+- (BOOL)windowShouldClose:(NSWindow *)window {
+    if (!self.confirmClose) return YES;
+    [self send:VUIRequestClose key:@"" value:@""];
+    return NO;
+}
+- (void)windowWillClose:(NSNotification *)note { self.closed = YES; [self stopSources]; }
 @end
 
 static void installMenu(NSString *title) {
@@ -42,12 +57,20 @@ static void installMenu(NSString *title) {
     NSApp.mainMenu = bar;
 }
 
-vx_result vx_ext_uiOpen(const char *title, uint64_t w, uint64_t h) {
+vx_result vx_ext_uiCreate(const char *name, const char *title, uint64_t w, uint64_t h, uint64_t mode) {
     @autoreleasepool {
-        if (host) return vx_error("window.open supports one window per process");
+        if (!*name || windows[@(name)]) return vx_error("missing or duplicate window key");
+        BOOL first = windows == nil;
         if (!w || !h || w > 16384 || h > 16384) return vx_error("window size must be 1..16384 points");
         [NSApplication sharedApplication];
         host = [VUIHost new];
+        if (!windows) windows = [NSMutableDictionary new];
+        host.name = @(name);
+        host.styles = [NSMutableDictionary new];
+        host.patches = [NSMutableDictionary new];
+        host.bindings = [NSMutableDictionary new];
+        host.terminals = [NSMutableDictionary new];
+        host.sources = [NSMutableDictionary new];
         host.views = [NSMutableDictionary new];
         host.kinds = [NSMutableDictionary new];
         host.events = [NSMutableArray new];
@@ -55,10 +78,12 @@ vx_result vx_ext_uiOpen(const char *title, uint64_t w, uint64_t h) {
         host.timers = [NSMutableDictionary new];
         NSString *error = [host prepareSnapshot];
         if (error) return vx_error(error.UTF8String);
-        [NSApp setActivationPolicy:host.snapshot ? NSApplicationActivationPolicyProhibited : NSApplicationActivationPolicyRegular];
+        if (first) [NSApp setActivationPolicy:host.snapshot ? NSApplicationActivationPolicyProhibited : NSApplicationActivationPolicyRegular];
         NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                                   NSWindowStyleMaskResizable | NSWindowStyleMaskMiniaturizable;
-        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,w,h)
+        if (mode) style |= NSWindowStyleMaskUtilityWindow;
+        if (mode == 2) style |= NSWindowStyleMaskNonactivatingPanel | NSWindowStyleMaskHUDWindow;
+        NSWindow *window = [[(mode ? NSPanel.class : NSWindow.class) alloc] initWithContentRect:NSMakeRect(0,0,w,h)
                                                       styleMask:style backing:NSBackingStoreBuffered defer:NO];
         if (!window) return vx_error("could not create window");
         window.releasedWhenClosed = NO;
@@ -67,23 +92,33 @@ vx_result vx_ext_uiOpen(const char *title, uint64_t w, uint64_t h) {
         window.contentMinSize = NSMakeSize(w, h);
         window.contentView.wantsLayer = YES;
         window.delegate = host;
+        window.acceptsMouseMovedEvents = YES;
         host.window = window;
+        windows[host.name] = host;
+        if (mode) window.level = NSFloatingWindowLevel;
         if (!host.snapshot) {
-            installMenu(window.title);
+            if (first) installMenu(window.title);
             [window center];
+            if (!first) [window setFrameOrigin:NSMakePoint(window.frame.origin.x+180,window.frame.origin.y+60)];
         }
-        [NSApp finishLaunching];
+        if (first) [NSApp finishLaunching];
         return vx_ok("", 0);
     }
 }
 
+vx_result vx_ext_uiOpen(const char *title, uint64_t w, uint64_t h) {
+    return vx_ext_uiCreate("main", title, w, h, 0);
+}
 uint64_t vx_ext_uiWidth(void) { return host.window.contentView.bounds.size.width; }
 uint64_t vx_ext_uiHeight(void) { return host.window.contentView.bounds.size.height; }
 void vx_ext_uiTheme(uint64_t theme) {
     @autoreleasepool {
         NSAppearance *appearance = nil;
         if (theme) appearance = [NSAppearance appearanceNamed:theme == 1 ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua];
-        if (host.window.appearance != appearance) host.window.appearance = appearance;
+        if (host.window.appearance != appearance) {
+            host.window.appearance = appearance;
+            [host.patches removeAllObjects];
+        }
     }
 }
 void vx_ext_uiFocus(const char *key) { @autoreleasepool { host.focus = @(key); } }
@@ -91,13 +126,11 @@ void vx_ext_uiAfter(const char *key, uint64_t milliseconds) {
     @autoreleasepool {
         NSString *name = @(key);
         [host.timers[name] invalidate];
+        __weak VUIHost *owner = host;
         host.timers[name] = [NSTimer scheduledTimerWithTimeInterval:milliseconds / 1000.0 repeats:NO block:^(NSTimer *timer) {
-            [host.timers removeObjectForKey:name];
-            [host send:VUITimer key:name value:@""];
-            // Wake a blocking nextEventMatchingMask even when there is no mouse input.
-            [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint
-                                          modifierFlags:0 timestamp:0 windowNumber:0 context:nil
-                                                subtype:0 data1:0 data2:0] atStart:NO];
+            [owner.timers removeObjectForKey:name];
+            [owner send:VUITimer key:name value:@""];
+            VUIWakePump();
         }];
     }
 }
@@ -114,13 +147,14 @@ void vx_ext_uiBegin(void) {
 vx_result vx_ext_uiMount(const char *kind, const char *key, const char *parent, const char *label,
                          const char *value, uint64_t x, uint64_t y, uint64_t w, uint64_t h,
                          uint64_t content, const char *tint, const char *fill, const char *shortcut,
-                         const char *tip, const char *disabled) {
+                         const char *tip, const char *disabled, const char *options) {
     @autoreleasepool {
         NSString *name = @(key), *role = @(kind);
         NSView *owner = *parent ? host.views[@(parent)] : host.window.contentView;
         if ([owner isKindOfClass:NSScrollView.class]) owner = [(NSScrollView *)owner documentView];
         NSView *view = host.views[name];
-        if (![host.kinds[name] isEqual:role]) {
+        BOOL created = ![host.kinds[name] isEqual:role];
+        if (created) {
             [view removeFromSuperview];
             view = [host make:role];
             if (!view) return vx_error([@"unknown desktop role: " stringByAppendingString:role].UTF8String);
@@ -132,6 +166,7 @@ vx_result vx_ext_uiMount(const char *kind, const char *key, const char *parent, 
         [host.seen addObject:name];
         if ([role isEqual:@"stack"]) host.stackOrder[name] = [NSMutableArray new];
         [host.stackOrder[@(parent)] addObject:view];
+        NSRect prior = [view convertRect:view.bounds toView:owner];
         if (view.superview != owner) [owner addSubview:view];
         view.hidden = w == 0 || h == 0;
         view.frame = NSMakeRect(x,y,w,h);
@@ -150,17 +185,39 @@ vx_result vx_ext_uiMount(const char *kind, const char *key, const char *parent, 
             }
             [scroll.documentView setFrameSize:NSMakeSize(scroll.contentSize.width, MAX(h,content))];
         }
+        host.mounts++;
+        NSArray *patch = @[role,@(label),@(value),@(tint),@(fill),@(shortcut),@(tip),@(disabled),@(options),@(w),@(h)];
+        BOOL animate = host.started && !host.snapshot && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+        NSDictionary *s = host.styles[name];
+        if (!created && [host.patches[name] isEqual:patch] &&
+            (![view isKindOfClass:NSControl.class] || [@[@"type",@"title",@"label",@"caption",@"icon",@"image",@"shader"] containsObject:role]) &&
+            ![role isEqual:@"editor"] && (![view isKindOfClass:NSControl.class] || [(NSControl *)view isEnabled])) {
+            if (animate) VUIAnimate(view,prior,NO,s);
+            return vx_ok("",0);
+        }
+        host.updates++;
+        host.patches[name] = patch;
+        s = VUIOptions(@(options));
+        host.styles[name] = s;
         NSString *error = [host configure:view kind:role label:@(label) value:@(value)
                                      tint:@(tint) fill:@(fill) shortcut:@(shortcut) enabled:!*disabled];
+        if (!error) error = VUIStyle(view, s, animate);
+        if (!error && [role isEqual:@"slider"]) [(NSSlider *)view setDoubleValue:[@(value) doubleValue]];
+        if (animate) VUIAnimate(view,prior,created,s);
         if (error) return vx_error([NSString stringWithFormat:@"%@ at %@", error, name].UTF8String);
         return vx_ok("",0);
     }
 }
 
-static void present(void) {
+void vx_ext_uiPresent(void) {
+  @autoreleasepool {
+    host.frames++;
     for (NSString *key in host.views.allKeys) {
         if ([host.seen containsObject:key]) continue;
-        [host.views[key] removeFromSuperview];
+        if (host.capture == host.views[key]) host.capture = nil;
+        VUIRemove(host.views[key], host.snapshot ? nil : host.styles[key]);
+        [host.styles removeObjectForKey:key];
+        [host.patches removeObjectForKey:key];
         [host.views removeObjectForKey:key];
         [host.kinds removeObjectForKey:key];
     }
@@ -168,6 +225,11 @@ static void present(void) {
         NSView *stack = host.views[key];
         if (![stack.subviews isEqual:host.stackOrder[key]]) stack.subviews = host.stackOrder[key];
     }
+    NSString *modal = nil;
+    for (NSString *key in host.styles) if (host.styles[key][@"modal"]) {
+        if (!modal || [host.views[key] isDescendantOf:host.views[modal]]) modal = key;
+    }
+    [host resolveModal:modal];
     if (!host.started && !host.snapshot) {
         [host.window makeKeyAndOrderFront:nil];
         [NSApp activateIgnoringOtherApps:YES];
@@ -175,7 +237,7 @@ static void present(void) {
     if (host.focus) {
         NSView *target = host.views[host.focus];
         if ([target isKindOfClass:NSScrollView.class]) target = [(NSScrollView *)target documentView];
-        if (target) [host.window makeFirstResponder:target];
+        if (target && [host allowed:target]) [host.window makeFirstResponder:target];
         host.focus = nil;
     }
     [host.window recalculateKeyViewLoop];
@@ -183,33 +245,57 @@ static void present(void) {
     [host.window displayIfNeeded];
     host.started = YES;
     host.rendering = NO;
+  }
 }
 
 vx_count vx_ext_uiWait(void) {
     @autoreleasepool {
-        present();
-        if (host.snapshot) {
+        host.current = nil;
+        for (VUIHost *item in windows.allValues) item.current = nil;
+        if (host.snapshot && !host.events.count) {
             NSString *error = [host stepSnapshot];
             if (error) return (vx_count){0, vx_error(error.UTF8String).error};
         }
-        while (!host.closed && !host.events.count) {
+        while (YES) {
+            for (VUIHost *candidate in windows.allValues) {
+                if (candidate.closed) {
+                    host = candidate;
+                    host.current = @[@(VUIClose), @"", @""];
+                    [host stopSources];
+                    [windows removeObjectForKey:host.name];
+                    break;
+                }
+                while (candidate.events.count) {
+                    NSArray *event = candidate.events.firstObject;
+                    [candidate.events removeObjectAtIndex:0];
+                    if (event[3] != NSNull.null && (candidate.views[event[1]] != event[3] || ![candidate allowed:event[3]])) continue;
+                    host = candidate;
+                    host.current = event;
+                    break;
+                }
+                if (candidate.current) break;
+            }
+            if (host.current) break;
             @autoreleasepool {
                 NSEvent *event = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:NSDate.distantFuture
                                                        inMode:NSDefaultRunLoopMode dequeue:YES];
-                if (event) [NSApp sendEvent:event];
+                VUIHost *target = (VUIHost *)event.window.delegate;
+                if (event && (![target isKindOfClass:VUIHost.class] || ![target route:event])) [NSApp sendEvent:event];
                 [NSApp updateWindows];
+                for (VUIHost *item in windows.allValues) if (item.watchFocus) {
+                    NSString *key = item.focused;
+                    if (![key isEqual:item.lastFocus]) {
+                        item.lastFocus = key;
+                        [item send:VUIFocus key:key value:@""];
+                    }
+                }
             }
-        }
-        if (host.closed) host.current = @[@(VUIClose), @"", @""];
-        else {
-            host.current = host.events.firstObject;
-            [host.events removeObjectAtIndex:0];
         }
         return (vx_count){[host.current[0] unsignedIntegerValue], vx_ok("",0).error};
     }
 }
-vx_result vx_ext_uiKey(void) { @autoreleasepool { return result(host.current[1]); } }
-vx_result vx_ext_uiValue(void) { @autoreleasepool { return result(host.current[2]); } }
+vx_result vx_ext_uiKey(void) { @autoreleasepool { return VUIString(host.current[1]); } }
+vx_result vx_ext_uiValue(void) { @autoreleasepool { return VUIString(host.current[2]); } }
 
 uint64_t vx_ext_uiClock(void) {
     @autoreleasepool { return (uint64_t)(NSProcessInfo.processInfo.systemUptime * 1000); }

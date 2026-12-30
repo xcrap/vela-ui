@@ -34,3 +34,71 @@ fn advance(state: Spring, target: f64, elapsed: u64, response: u64, damping: f64
     if small(next.position - target) && small(next.velocity) { return rest(target) }
     return next
 }
+// Public: Named tracks are ordinary Vela data. One dictionary maps property
+// paths to pairs of float words. Copy the words to hand off a running scene.
+fn track(mut slots: dict, mut values: vector, key: string, initial: f64, target: f64, elapsed: u64, response: u64, reduced: bool) -> Spring {
+    if !hasKey(slots, key) {
+        slots[key] = values.len
+        push(mut values, floatBits(initial))
+        push(mut values, floatBits(0.0))
+    }
+    i = slots[key]
+    prev = Spring(fromBits(values[i]), fromBits(values[i + 1]))
+    next = advance(prev, target, elapsed, response, 1.0, reduced)
+    values[i] = floatBits(next.position)
+    values[i + 1] = floatBits(next.velocity)
+    return next
+}
+
+struct Clock {
+    stamp: u64
+    time: u64
+    speed: f64
+    paused: bool
+}
+fn tick(clock: Clock, now: u64) -> Clock {
+    next = clock
+    if !clock.paused && now >= clock.stamp && clock.speed > 0.0 {
+        next.time = next.time + u64(f64(now - clock.stamp) * clock.speed)
+    }
+    next.stamp = now
+    return next
+}
+fn step(clock: Clock, elapsed: u64) -> Clock {
+    next = clock
+    next.paused = true
+    next.time = next.time + elapsed
+    return next
+}
+fn ease(start: f64, stop: f64, elapsed: u64, duration: u64) -> f64 {
+    if elapsed >= duration { return stop }
+    x = f64(elapsed) / f64(duration)
+    return start + (stop - start) * x * x * (3.0 - 2.0 * x)
+}
+
+fn exportTracks(slots: dict, values: vector, mut names: stringVector, mut words: vector) {
+    clear(mut names)
+    clear(mut words)
+    push(mut words, 1)
+    for i in 0..slots.len {
+        push(mut names, keyAt(slots, i))
+        offset = valueAt(slots, i)
+        push(mut words, values[offset])
+        push(mut words, values[offset + 1])
+    }
+}
+fn restoreTracks(names: stringVector, words: vector, mut slots: dict, mut values: vector) -> Result {
+    if words.len != names.len * 2 + 1 || words[0] != 1 { return failure("invalid motion handoff") }
+    for i in 0..names.len {
+        key = names[i]
+        if !hasKey(slots, key) {
+            slots[key] = values.len
+            push(mut values, 0)
+            push(mut values, 0)
+        }
+        at = slots[key]
+        values[at] = words[i*2+1]
+        values[at+1] = words[i*2+2]
+    }
+    return success("")
+}

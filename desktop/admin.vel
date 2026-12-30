@@ -1,0 +1,236 @@
+import desktop
+import window
+import table
+import stories
+import workspace
+import kit
+import flow
+
+fn initial() -> table.Query { return table.Query("", 0, 4, false, 0, 8) }
+
+fn preferences(s: stories.Screen, name: string, saved: table.Query) -> Result {
+    entries = stringVector()
+    push(mut entries, desktop.bit(s.dark))
+    push(mut entries, desktop.bit(s.compact))
+    push(mut entries, text(s.mask))
+    push(mut entries, desktop.bit(s.swapped))
+    push(mut entries, name)
+    push(mut entries, saved.search)
+    push(mut entries, text(saved.filter))
+    push(mut entries, text(saved.column))
+    push(mut entries, desktop.bit(saved.descending))
+    return window.save("studio.prefs", stories.pack(entries))
+}
+
+enum Intent { Ignore, New, Columns, Commands, Preferences, SaveView, Search, Bulk, Cancel }
+fn intents(mut bindings: dict) {
+    flow.bind(mut bindings, "new", desktop.Action.Click, u64(Intent.New))
+    flow.bind(mut bindings, "cmd.new", desktop.Action.Click, u64(Intent.New))
+    flow.bind(mut bindings, "commands", desktop.Action.Click, u64(Intent.Commands))
+    flow.bind(mut bindings, "settings", desktop.Action.Click, u64(Intent.Preferences))
+    flow.bind(mut bindings, "cmd.settings", desktop.Action.Click, u64(Intent.Preferences))
+    flow.bind(mut bindings, "saveView", desktop.Action.Click, u64(Intent.SaveView))
+    flow.bind(mut bindings, "find", desktop.Action.Key, u64(Intent.Search))
+    flow.bind(mut bindings, "cmd.search", desktop.Action.Click, u64(Intent.Search))
+    flow.bind(mut bindings, "bulk", desktop.Action.Click, u64(Intent.Bulk))
+    flow.bind(mut bindings, "columns", desktop.Action.Click, u64(Intent.Columns))
+    flow.bind(mut bindings, "cancel", desktop.Action.Click, u64(Intent.Cancel))
+    flow.bind(mut bindings, "dialog", desktop.Action.Dismiss, u64(Intent.Cancel))
+}
+
+fn main() {
+    window.open("Vela Admin", 1160, 718)?
+    window.uiService("minimum", "350", "548")?
+    window.bind("f", "find")?
+    bindings = dict()
+    intents(mut bindings)
+    rows = stringVector()
+    data = window.load("studio.rows")?
+    if data == "" { stories.seed(mut rows) }
+    else {
+        stories.unpack(data, mut rows)?
+        stories.validate(rows)?
+    }
+    prefs = stringVector()
+    settings = window.load("studio.prefs")?
+    stories.unpack(settings, mut prefs)?
+    s = stories.screen()
+    saved = initial()
+    savedName = ""
+    if prefs.len == 9 {
+        s.dark = prefs[0] == "1"
+        s.compact = prefs[1] == "1"
+        s.mask = desktop.number(prefs[2]) | 1
+        s.swapped = prefs[3] == "1"
+        savedName = prefs[4]
+        saved.search = prefs[5]
+        saved.filter = desktop.number(prefs[6])
+        saved.column = desktop.number(prefs[7])
+        saved.descending = prefs[8] == "1"
+        if saved.filter > 3 || saved.column > 4 { fail("invalid saved view") }
+    }
+    q = initial()
+    d = stories.newDraft(0)
+    selection = table.fresh()
+    marks = dict()
+    ids = vector()
+    undo = vector()
+    undoRestored = false
+    prior = stringVector()
+    frames = vector()
+    while true {
+        if s.dark { window.theme(desktop.Theme.Dark) }
+        else { window.theme(desktop.Theme.Light) }
+        stories.find(rows, q, s.section == 1, mut ids)
+        bounds = table.page(q, ids.len)
+        q.page = bounds.index
+        v = stringVector()
+        workspace.draw(mut v, s, d, q, selection, rows, ids, marks, savedName, window.width())
+        e = window.nextCached(v, mut prior, mut frames)?
+        if e.action == desktop.Action.Close { break }
+        if e.key == "command" && e.action == desktop.Action.Submit {
+            hit = stories.firstMatch(e.value)
+            if hit == "" { continue }
+            e = desktop.event(desktop.Action.Click, hit, "")
+        }
+        key = e.key
+        intent = Intent(flow.message(bindings, e, 0))
+        changed = false
+        store = false
+        reset = false
+        if key == "notice.dismiss" || key == "timeout" {
+            s.notice = ""
+            s.restore = false
+        }
+        if key == "navigation" {
+            if e.number == 0 { key = "stories" }
+            if e.number == 1 { key = "overview" }
+            if e.number == 2 { key = "archive" }
+            if e.number == 3 { key = "review" }
+            if e.number == 4 { key = "drafts" }
+            if e.number == 5 { intent = Intent.Preferences }
+            if e.number == 6 { intent = Intent.Commands }
+            if e.number == 7 { intent = Intent.SaveView }
+            if e.number == 8 { key = "saved" }
+        }
+        if intent == Intent.Cancel {
+            s.panel = stories.Panel.None
+        } else if intent == Intent.New || intent == Intent.Commands || intent == Intent.SaveView {
+            d = stories.newDraft(rows.len / stories.fields)
+            s.panel = stories.Panel.Edit
+            if intent == Intent.Commands {
+                s.panel = stories.Panel.Commands
+                window.focus("command")
+            } else {
+                if intent == Intent.SaveView {
+                    s.panel = stories.Panel.SaveView
+                    d.title = savedName
+                }
+                window.focus("title")
+            }
+        } else if intent == Intent.Preferences { s.panel = stories.Panel.Settings }
+        else if intent == Intent.Columns { s.panel = stories.Panel.Columns }
+        else if intent == Intent.Bulk { s.panel = stories.Panel.Archive }
+        else if key == "confirm" || (key == "title" && e.action == desktop.Action.Submit) {
+            if s.panel == stories.Panel.Edit || s.panel == stories.Panel.SaveView {
+                if key == "title" { d.title = e.value }
+                d.touched = true
+                if kit.required(d.title) != "" { continue }
+                if s.panel == stories.Panel.Edit {
+                    if d.id == rows.len / stories.fields {
+                        s.section = 0
+                        q = initial()
+                        q.descending = true
+                    }
+                    stories.apply(mut rows, d)?
+                    changed = true
+                    s.notice = "Story saved"
+                } else {
+                    saved = q
+                    saved.page = 0
+                    savedName = d.title
+                    store = true
+                    s.notice = "View saved"
+                }
+                s.restore = false
+            } else if s.panel == stories.Panel.Archive {
+                undoRestored = s.section == 1
+                stories.moveSelected(mut rows, ids, selection, marks, mut undo, undoRestored)
+                s.notice = "Archived " + text(undo.len)
+                if undoRestored { s.notice = "Restored " + text(undo.len) }
+                s.restore = true
+                changed = true
+            }
+            window.announce(s.notice)?
+            window.after("timeout", 7000)
+            s.panel = stories.Panel.None
+            reset = true
+        } else if key == "title" || key == "command" {
+            d.touched = true
+            d.title = e.value
+        }
+        else if key == "author" { d.author = e.number }
+        else if key == "topic" { d.topic = e.number }
+        else if key == "status" { d.status = e.number }
+        else if key == "dark" || key == "compact" || key == "swapped" || contains(key, "col.") {
+            if key == "dark" { s.dark = e.number == 1 }
+            if key == "compact" { s.compact = e.number == 1 }
+            if key == "swapped" { s.swapped = e.number == 1 }
+            for i in 1..4 {
+                if key == "col." + text(i) { s.mask = s.mask ^ (1 << i) }
+            }
+            store = true
+        } else if key == "notice.undo" && s.restore {
+            stories.reverse(mut rows, mut undo, undoRestored)
+            changed = true
+            s.restore = false
+            s.notice = "Change undone"
+            window.after("timeout", 3000)
+            reset = true
+        } else if key == "page.back" && bounds.index > 0 { q.page = bounds.index - 1 }
+        else if key == "page.next" && bounds.stop < ids.len { q.page = bounds.index + 1 }
+        else if key == "filter" || key == "search" {
+            if key == "filter" { q.filter = e.number }
+            else { q.search = e.value }
+            q.page = 0
+            reset = true
+        } else if key == "page.all" {
+            for j in bounds.start..bounds.stop {
+                selection = table.mark(selection, mut marks, text(ids[j]), e.number == 1)
+            }
+        } else if key == "selectAll" || key == "clear" {
+            selection = table.reset(selection, key == "selectAll")
+        } else if key == "stories" || key == "overview" || key == "cmd.overview" || key == "archive" || key == "cmd.archive" || key == "review" || key == "drafts" || key == "saved" || intent == Intent.Search || contains(key, "stats.") || contains(key, "author.") {
+            s.panel = stories.Panel.None
+            s.section = 0
+            q = initial()
+            if key == "archive" || key == "cmd.archive" { s.section = 1 }
+            if key == "overview" || key == "cmd.overview" { s.section = 2 }
+            if key == "review" { q.filter = 2 }
+            if key == "drafts" { q.filter = 3 }
+            if key == "saved" { q = saved }
+            for j in 0..4 {
+                if key == "stats." + text(j) { q.filter = j + 1 }
+                if key == "author." + text(j) { q.search = stories.name(j) }
+            }
+            if intent == Intent.Search { window.focus("search") }
+            reset = true
+        } else {
+            for j in 0..4 {
+                if key == "sort." + text(j) { q = table.order(q, j) }
+            }
+            for j in bounds.start..bounds.stop {
+                id = ids[j]
+                if key == "edit." + text(id) || key == "open." + text(id) {
+                    d = stories.read(rows, id)
+                    s.panel = stories.Panel.Edit
+                    window.focus("title")
+                }
+                if key == "check." + text(id) { selection = table.mark(selection, mut marks, text(id), e.number == 1) }
+            }
+        }
+        if reset { selection = table.reset(selection, false) }
+        if changed { window.save("studio.rows", stories.pack(rows))? }
+        if store { preferences(s, savedName, saved)? }
+    }
+}

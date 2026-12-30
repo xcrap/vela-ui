@@ -1,0 +1,20 @@
+import desktop
+import path
+import window
+
+fn main() {
+    window.open("Surface", 460, 310)?
+    warm = false
+    while true {
+        v = stringVector()
+        desktop.column(mut v, "root", 14, 20)
+        source = "fragment float4 paint(Pixel p [[stage_in]]) { return float4(p.uv.x,0.65,p.uv.y,1); }"
+        if warm { source = "fragment float4 paint(Pixel p [[stage_in]]) { return float4(1,0.4+p.uv.x*0.5,p.uv.y*0.5,1); }" }
+        path.shader(mut v, "shader", "Metal gradient", source, desktop.grow)
+        desktop.button(mut v, "swap", "Change shader")
+        desktop.end(mut v)
+        e = window.next(v)?
+        if e.action == desktop.Action.Close { break }
+        if e.key == "swap" { warm = !warm }
+    }
+}

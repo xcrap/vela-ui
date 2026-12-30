@@ -1,0 +1,67 @@
+import window
+import flow
+import desktop
+
+// Public: OS effects are requested explicitly. No effect runs while building
+// a view. File panels and alerts return their final choice as an event.
+fn perform(mut commands: stringVector) -> Result {
+    if commands.len % 3 != 0 { return failure("incomplete command") }
+    for i in 0..(commands.len / 3) {
+        kind = flow.Effect(desktop.number(commands[i * 3]))
+        key = commands[i * 3 + 1]
+        value = commands[i * 3 + 2]
+        match kind {
+            Focus { window.focus(key) }
+            Delay { window.after(key, desktop.number(value)) }
+            Cancel { window.cancel(key)? }
+            Announce { window.announce(value)? }
+            Send { window.uiService("send", key, value)? }
+            Frame { window.frame(key, desktop.number(value))? }
+        }
+    }
+    clear(mut commands)
+    return success("")
+}
+fn title(value: string) -> Result { return window.uiService("title", "", value) }
+fn visible(show: bool) -> Result { return window.uiService("visible", "", desktop.bit(show)) }
+fn interceptClose(on: bool) -> Result { return window.uiService("closing", "", desktop.bit(on)) }
+fn display() -> Result { return window.uiService("display", "", "") }
+fn minimum(w: u64, h: u64) -> Result { return window.uiService("minimum", text(w), text(h)) }
+fn menu(key: string, title: string, items: string) -> Result { return window.uiService("menu", key, title + "\n" + items) }
+fn alert(key: string, title: string) -> Result { return window.uiService("alert", key, title) }
+fn popover(key: string, message: string) -> Result { return window.uiService("popover", key, message) }
+fn openFile(key: string) -> Result { return window.uiService("open", key, "") }
+fn saveFile(key: string, suggested: string) -> Result { return window.uiService("saveAs", key, suggested) }
+fn copy(value: string) -> Result { return window.uiService("copy", "", value) }
+fn paste() -> Result { return window.uiService("paste", "", "") }
+fn browse(url: string) -> Result { return window.uiService("url", "", url) }
+fn reveal(path: string) -> Result { return window.uiService("reveal", "", path) }
+fn badge(label: string) -> Result { return window.uiService("badge", "", label) }
+fn haptic() -> Result { return window.uiService("haptic", "", "") }
+fn focusEvents(on: bool) -> Result { return window.uiService("focusEvents", "", desktop.bit(on)) }
+fn focused() -> Result { return window.uiService("focus", "", "") }
+fn watch(key: string, descriptor: u64) -> Result { return window.uiService("watch", key, text(descriptor)) }
+fn measure(value: string, points: u64) -> Result { return window.uiService("measure", text(points), value) }
+fn selection(key: string) -> Result { return window.uiService("selection", key, "") }
+fn selectText(key: string, start: u64, length: u64) -> Result { return window.uiService("selectText", key, text(start) + " " + text(length)) }
+fn undo(key: string) -> Result { return window.uiService("undo", key, "") }
+fn redo(key: string) -> Result { return window.uiService("redo", key, "") }
+fn capabilities() -> Result { return window.uiService("capabilities", "", "") }
+fn diagnostics() -> Result { return window.uiService("diagnostics", "", "") }
+// Public: Only bundled macOS applications may request notifications and
+// store their own generic-password records. Snapshot mode refuses both.
+fn notify(key: string, value: string) -> Result { return window.uiService("notify", key, value) }
+fn storeSecret(account: string, value: string) -> Result { return window.uiService("secret.put", account, value) }
+fn readSecret(account: string) -> Result { return window.uiService("secret.get", account, "") }
+fn forgetSecret(account: string) -> Result { return window.uiService("secret.remove", account, "") }
+fn hotkey(key: string, virtualKey: u64) -> Result { return window.uiService("hotkey", key, text(virtualKey)) }
+fn releaseHotkey(key: string) -> Result { return window.uiService("unregister", key, "") }
+fn dock(visible: bool) -> Result { return window.uiService("dock", "", desktop.bit(visible)) }
+fn chrome(unified: bool) -> Result { return window.uiService("chrome", "", desktop.bit(unified)) }
+fn measureLabel(mut v: stringVector, key: string, label: string, points: u64) -> Result {
+    width = measure(label, points)?
+    desktop.label(mut v, key, label)
+    desktop.font(mut v, points, "normal")
+    desktop.size(mut v, desktop.number(width) + 2, points + 8)
+    return success("")
+}
