@@ -10,7 +10,7 @@ import controls
 
 fn initial() -> table.Query { return table.Query("", 0, 4, false, 0, 8) }
 
-fn preferences(s: stories.Screen, name: string, saved: table.Query, pageSize: u64) -> Result {
+fn preferences(s: stories.Screen, name: string, saved: table.Query, pageSize: u64, savedWriter: u64) -> Result {
     entries = stringVector()
     push(mut entries, desktop.bit(s.dark))
     push(mut entries, desktop.bit(s.compact))
@@ -22,6 +22,7 @@ fn preferences(s: stories.Screen, name: string, saved: table.Query, pageSize: u6
     push(mut entries, text(saved.column))
     push(mut entries, desktop.bit(saved.descending))
     push(mut entries, text(pageSize))
+    push(mut entries, text(savedWriter))
     return window.save("studio.prefs", stories.pack(entries))
 }
 
@@ -65,12 +66,17 @@ fn main() {
     s = stories.screen()
     saved = initial()
     savedName = ""
+    savedWriter = 0
     pageSize = 8
-    if prefs.len == 10 {
+    if prefs.len == 11 {
+        savedWriter = desktop.number(prefs[10])
+        if savedWriter > 4 { fail("invalid saved author") }
+    }
+    if prefs.len == 10 || prefs.len == 11 {
         rowsPerPage = desktop.number(prefs[9])
         if rowsPerPage == 12 || rowsPerPage == 24 || rowsPerPage == 48 { pageSize = rowsPerPage }
     }
-    if prefs.len == 9 || prefs.len == 10 {
+    if prefs.len >= 9 && prefs.len <= 11 {
         s.dark = prefs[0] == "1"
         s.compact = prefs[1] == "1"
         s.mask = desktop.number(prefs[2]) | 1
@@ -83,6 +89,7 @@ fn main() {
         if saved.filter > 3 || saved.column > 4 { fail("invalid saved view") }
     }
     q = initial()
+    writer = 0
     d = stories.newDraft(0)
     selection = table.fresh()
     marks = dict()
@@ -95,11 +102,11 @@ fn main() {
         if s.dark { window.theme(desktop.Theme.Dark) }
         else { window.theme(desktop.Theme.Light) }
         q.size = pageSize
-        stories.find(rows, q, s.section == stories.Section.Archive, mut ids)
+        stories.find(rows, q, s.section == stories.Section.Archive, writer, mut ids)
         bounds = table.page(q, ids.len)
         q.page = bounds.index
         v = stringVector()
-        workspace.draw(mut v, s, d, q, selection, rows, ids, marks, savedName, window.width())
+        workspace.draw(mut v, s, d, q, writer, selection, rows, ids, marks, savedName, window.width())
         e = window.nextCached(v, mut prior, mut frames)?
         if e.action == desktop.Action.Close { break }
         if e.key == "command" && e.action == desktop.Action.Key {
@@ -132,14 +139,24 @@ fn main() {
             if e.number == 7 && stories.library(s.section) { intent = messages.App.SaveView }
             else if e.number >= 7 && savedName != "" { key = "saved" }
         }
-        if key == "empty.action" && q.search == "" && q.filter == 0 {
+        if key == "empty.action" && !stories.filtered(q, writer) {
             if s.section == stories.Section.Archive { key = "stories" }
             else {
                 key = "new"
                 intent = messages.App.New
             }
         }
-        queryChanged = key == "filters.clear" || key == "empty.action" || key == "search" || key == "filter" || contains(key, "sort.")
+        if contains(key, ".author") {
+            for j in bounds.start..bounds.stop {
+                id = ids[j]
+                if key == "story." + text(id) + ".author" {
+                    key = "writer"
+                    e.number = desktop.number(rows[id * stories.fields + stories.author]) + 1
+                    break
+                }
+            }
+        }
+        queryChanged = key == "filters.clear" || key == "empty.action" || key == "search" || key == "filter" || key == "writer" || contains(key, "sort.")
         if queryChanged && s.section == stories.Section.Saved { s.section = stories.Section.Stories }
         if key == "keep" || (intent == messages.App.Cancel && s.panel == stories.Panel.Discard) {
             s.panel = stories.Panel.Edit
@@ -150,6 +167,7 @@ fn main() {
         } else if key == "filters.clear" || key == "empty.action" {
             q.search = ""
             q.filter = 0
+            writer = 0
             q.page = 0
             reset = true
         } else if key == "body" { d.body = e.value }
@@ -185,6 +203,7 @@ fn main() {
                     if d.id == rows.len / stories.fields {
                         s.section = stories.Section.Stories
                         q = initial()
+                        writer = 0
                         q.descending = true
                     }
                     stories.apply(mut rows, d)?
@@ -192,6 +211,7 @@ fn main() {
                     s.notice = "Story saved"
                 } else {
                     saved = q
+                    savedWriter = writer
                     saved.page = 0
                     savedName = d.title
                     s.section = stories.Section.Saved
@@ -202,8 +222,10 @@ fn main() {
             } else if s.panel == stories.Panel.Archive {
                 undoRestored = s.section == stories.Section.Archive
                 stories.moveSelected(mut rows, ids, selection, marks, mut undo, undoRestored)
-                s.notice = "Archived " + text(undo.len)
-                if undoRestored { s.notice = "Restored " + text(undo.len) }
+                amount = text(undo.len) + " stories"
+                if undo.len == 1 { amount = "1 story" }
+                s.notice = "Archived " + amount
+                if undoRestored { s.notice = "Restored " + amount }
                 s.restore = true
                 changed = true
             }
@@ -246,8 +268,9 @@ fn main() {
         else if key == "sort.mobile" {
             q = stories.orderBy(q, e.number)
         }
-        else if key == "filter" || key == "search" {
+        else if key == "filter" || key == "search" || key == "writer" {
             if key == "filter" { q.filter = e.number }
+            else if key == "writer" { writer = e.number }
             else { q.search = e.value }
             q.page = 0
             reset = true
@@ -274,6 +297,7 @@ fn main() {
             s.panel = stories.Panel.None
             s.section = stories.Section.Stories
             q = initial()
+            writer = 0
             if key == "archive" || intent == messages.App.Archive { s.section = stories.Section.Archive }
             if key == "overview" || intent == messages.App.Overview { s.section = stories.Section.Overview }
             if key == "review" { q.filter = 2 }
@@ -281,10 +305,11 @@ fn main() {
             if key == "saved" {
                 s.section = stories.Section.Saved
                 q = saved
+                writer = savedWriter
             }
             for j in 0..4 {
                 if key == "stats." + text(j) { q.filter = j + 1 }
-                if key == "author." + text(j) { q.search = stories.name(j) }
+                if key == "author." + text(j) { writer = j + 1 }
             }
             if intent == messages.App.Search {
                 window.focus("search")
@@ -311,6 +336,6 @@ fn main() {
             window.scrollTo("bodyList", 0)?
         }
         if changed { window.save("studio.catalog.v2", stories.pack(rows))? }
-        if store { preferences(s, savedName, saved, pageSize)? }
+        if store { preferences(s, savedName, saved, pageSize, savedWriter)? }
     }
 }

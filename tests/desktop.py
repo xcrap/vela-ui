@@ -186,7 +186,7 @@ class Native(unittest.TestCase):
         steps = [{"key": "check.0"}, {"key": "selectAll"}, {"key": "check.2"},
                  {"key": "page.next"}, {"key": "bulk"}, {"key": "confirm"}]
         tree = self.replay("admin", steps)
-        self.assertEqual(tree["notice.message"]["value"], "Archived 17")
+        self.assertEqual(tree["notice.message"]["value"], "Archived 17 stories")
         self.assertIn("edit.2", tree)
         self.assertEqual(tree["page.total"]["value"], "1–1 of 1")
         tree = self.replay("admin", steps + [{"key": "notice.undo"}])
@@ -364,6 +364,7 @@ class Native(unittest.TestCase):
         self.assertEqual(tree["filter"]["value"],2)
         tree = self.replay("admin", [{"key": "search", "value": "nonexistent"}])
         self.assertIn("empty", tree)
+        self.assertEqual(tree["page.total"]["value"], "0 results")
         self.assertTrue(tree["page.next"]["enabled"] is False)
         tree = self.replay("admin", [{"key":"overview"}, {"key":"stats.1"}])
         self.assertEqual(tree["filter"]["value"],2)
@@ -394,6 +395,60 @@ class Native(unittest.TestCase):
         self.assertIn("navigation",tree)
         self.assertNotIn("rail",tree)
         self.assertLessEqual(sum(tree["new"]["frame"][::2]),390)
+
+    def test_author_filter_and_saved_view(self):
+        steps = [{"key":"new"}, {"key":"title","value":"An interview with Rita Lopes"},
+                 {"key":"confirm"}, {"key":"overview"}, {"key":"author.2"}]
+        tree = self.replay("admin", steps)
+        self.assertEqual(tree["page.total"]["value"], "1–4 of 4")
+        self.assertNotIn("edit.19", tree)
+        self.assertEqual(tree["writer"]["value"], 3)
+        self.assertEqual(tree["search"]["value"], "")
+        save = steps + [{"key":"filter","value":"1"}, {"key":"search","value":"sao"},
+                        {"key":"saveView"}, {"key":"title","value":"Rita's work"},
+                        {"key":"confirm"}, {"key":"archive"}, {"key":"saved"}]
+        tree = self.replay("admin", save)
+        self.assertEqual(tree["writer"]["value"], 3)
+        self.assertEqual(tree["page.total"]["value"], "1–1 of 1")
+        self.assertIn("edit.10", tree)
+        tree = self.replay("admin", save + [{"key":"writer","value":"1"}])
+        self.assertIn("empty", tree)
+        self.assertEqual(tree["page.title"]["value"], "Stories")
+        tree = self.replay("admin", save + [{"shortcut":"escape"}])
+        self.assertEqual(tree["writer"]["value"], 0)
+        self.assertEqual(tree["page.total"]["value"], "1–8 of 19")
+
+    def test_author_navigation_and_phone(self):
+        steps = [{"key":"page.next"}, {"key":"story.10.author"}]
+        tree = self.replay("admin", steps)
+        self.assertEqual(tree["page.total"]["value"], "1–4 of 4")
+        self.assertIn("edit.2", tree)
+        narrow = self.replay("admin", steps + [{"width":680,"height":700}])
+        self.assertEqual(narrow["search"]["label"], "Search")
+        self.assertEqual(narrow["writer"]["frame"][1], narrow["columns"]["frame"][1])
+        phone = steps + [{"width":320,"height":600}]
+        tree = self.replay("admin", phone)
+        self.assertEqual(tree["filter"]["frame"][1], tree["writer"]["frame"][1])
+        self.assertEqual(tree["writer"]["value"], 3)
+        self.assertLessEqual(sum(tree["sort.mobile"]["frame"][::2]),320)
+        tree = self.replay("admin", phone + [{"key":"writer","value":"2"}, {"key":"filter","value":"2"}])
+        self.assertEqual(tree["page.total"]["value"], "1–2 of 2")
+        self.assertIn("edit.1", tree)
+
+    def test_overview_alignment_and_empty_queue(self):
+        phone = self.replay("admin", [{"width":320,"height":600}, {"key":"navigation","value":"1"}])
+        self.assertGreater(phone["page.title"]["frame"][2], phone["page.title"]["textWidth"])
+        self.assertEqual(phone["new"]["help"], "New story")
+        tree = self.replay("admin", [{"key":"overview"}])
+        self.assertEqual(tree["reviews"]["frame"][1], tree["authors"]["frame"][1])
+        self.assertEqual(tree["stats.1.share"]["value"], "28%")
+        steps = [{"key":"review"}, {"key":"page.all"}, {"key":"bulk"}, {"key":"confirm"}, {"key":"overview"}]
+        tree = self.replay("admin", steps)
+        self.assertIn("reviews.clear", tree)
+        self.assertNotIn("reviews.all", tree)
+        self.assertEqual(tree["stats.1.share"]["value"], "0%")
+        tree = self.replay("admin", steps + [{"key":"new"}])
+        self.assertIn("body", tree)
 
     def test_review_queue(self):
         for steps in [[{"key":"overview"}], [{"width":375,"height":790},{"key":"navigation","value":"1"}]]:

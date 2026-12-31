@@ -28,7 +28,10 @@ with subprocess.Popen(command_line,
             assert window.nodes['bodyList'].widget().scene.draws
             assert not window.scene.grabFramebuffer().isNull()
         assert not window.nodes['columns'].icon().isNull()
-        assert len({window.nodes[k].height() for k in ('columns','search','filter')}) == 1
+        assert len({window.nodes[k].height() for k in ('columns','search','writer','filter')}) == 1
+        writer = qt.G.QAccessible.queryAccessibleInterface(window.nodes['writer'])
+        assert writer.text(qt.G.QAccessible.Description) == 'Filter by author'
+        assert writer.text(qt.G.QAccessible.Value) == 'All authors'
         status = qt.G.QAccessible.queryAccessibleInterface(window.nodes['filter'])
         assert status.text(qt.G.QAccessible.Description) == 'Status'
         assert status.text(qt.G.QAccessible.Value) == 'All statuses'
@@ -41,6 +44,12 @@ with subprocess.Popen(command_line,
         QTest.keyClicks(window.nodes['command'], 'overview')
         QTest.keyClick(window.nodes['command'], qt.C.Qt.Key_Return)
         assert 'stats.1' in window.nodes
+        assert window.nodes['stats.1.share'].text() == '28%'
+        window.nodes['author.2'].click()
+        assert window.nodes['page.total'].text() == '1–4 of 4'
+        assert window.nodes['search'].text() == ''
+        window.nodes['filters.clear'].click()
+        assert window.nodes['page.total'].text() == '1–8 of 18'
         window.nodes['stories'].click()
         window.nodes['check.0'].click()
         window.nodes['selectAll'].click()

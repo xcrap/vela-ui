@@ -173,9 +173,9 @@ fn pager(mut v: stringVector, key: string, bounds: Page, total: u64, p: theme.Pa
 // key + ".size" delivers its zero-based menu index. Zero hides the picker.
 fn pageControls(mut v: stringVector, key: string, bounds: Page, total: u64, size: u64, p: theme.Palette) {
     desktop.row(mut v, key, 8)
-    first = bounds.start + 1
-    if total == 0 { first = 0 }
-    kit.type(mut v, key + ".total", text(first) + "–" + text(bounds.stop) + " of " + text(total), 13, "normal", p.muted)
+    summary = "0 results"
+    if total != 0 { summary = text(bounds.start + 1) + "–" + text(bounds.stop) + " of " + text(total) }
+    kit.type(mut v, key + ".total", summary, 13, "normal", p.muted)
     if size != 0 {
         selectedSize = 0
         if size == 12 { selectedSize = 1 }

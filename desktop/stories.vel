@@ -199,19 +199,27 @@ fn matches(d: Draft, terms: stringVector) -> bool {
     return true
 }
 
-fn find(rows: stringVector, q: table.Query, archived: bool, mut ids: vector) {
+fn filtered(q: table.Query, writer: u64) -> bool {
+    return q.search != "" || q.filter != 0 || writer != 0
+}
+
+// Writer zero includes everyone. The other menu positions are author IDs plus one.
+fn find(rows: stringVector, q: table.Query, archived: bool, writer: u64, mut ids: vector) {
     clear(mut ids)
     terms = stringVector()
     searchTerms(q.search, mut terms)
     keys = stringVector()
     for i in 0..(rows.len / fields) {
         d = read(rows, i)
-        sortKey = d.title
-        if q.column == 1 { sortKey = name(d.author) }
-        if q.column == 2 { sortKey = category(d.topic) }
-        if q.column == 3 { sortKey = label(d.status) }
-        push(mut keys, table.fold(sortKey))
+        if q.column < 4 {
+            sortKey = d.title
+            if q.column == 1 { sortKey = name(d.author) }
+            if q.column == 2 { sortKey = category(d.topic) }
+            if q.column == 3 { sortKey = label(d.status) }
+            push(mut keys, table.fold(sortKey))
+        }
         if (rows[i * fields + archive] == "1") != archived { continue }
+        if writer != 0 && writer != d.author + 1 { continue }
         if q.filter != 0 && q.filter != d.status + 1 { continue }
         if !matches(d, terms) { continue }
         push(mut ids, i)

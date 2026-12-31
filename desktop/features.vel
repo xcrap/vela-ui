@@ -45,7 +45,7 @@ fn selection() -> Result {
     ids = vector()
     q = table.query(8)
     q.column = 4
-    stories.find(rows, q, false, mut ids)
+    stories.find(rows, q, false, 0, mut ids)
     if ids.len != 18 { fail("unexpected seed") }
     sel = table.fresh()
     sel = table.reset(sel, true)
@@ -54,11 +54,11 @@ fn selection() -> Result {
     if table.count(sel, ids.len) != 17 { fail("duplicate exclusion changed selection") }
     undo = vector()
     stories.moveSelected(mut rows, ids, sel, m, mut undo, false)
-    stories.find(rows, q, false, mut ids)
+    stories.find(rows, q, false, 0, mut ids)
     if ids.len != 1 || ids[0] != 4 { fail("cross-page exclusion lost") }
     stories.reverse(mut rows, mut undo, false)
     q = table.order(q, 1)
-    stories.find(rows, q, false, mut ids)
+    stories.find(rows, q, false, 0, mut ids)
     if ids.len != 18 || ids[0] != 0 || ids[1] != 4 { fail("unstable author sort") }
     q.page = 0 - 1
     last = table.page(q, ids.len)
@@ -67,7 +67,7 @@ fn selection() -> Result {
     if empty.stop != 0 || empty.count != 0 { fail("empty page") }
     if table.fold("João, AÇORES 🌊") != "joao, acores 🌊" { fail("accent search") }
     q.search = "PICO"
-    stories.find(rows, q, false, mut ids)
+    stories.find(rows, q, false, 0, mut ids)
     if ids.len != 2 { fail("search") }
     sel = table.reset(sel, false)
     if table.selected(sel, m, "4") { fail("stale mark") }
