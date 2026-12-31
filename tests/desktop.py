@@ -310,6 +310,50 @@ class Native(unittest.TestCase):
         tree = self.replay("admin", [{"key": "search", "value": "joao"}])
         self.assertEqual(tree["page.total"]["value"], "1–4 of 4")
 
+    def test_editor_shortcuts_and_search(self):
+        tree = self.replay("admin", [{"key":"search", "value":"  sao  FOOD   rita "}])
+        self.assertIn("edit.10", tree)
+        self.assertEqual(tree["page.total"]["value"], "1–1 of 1")
+        self.assertIn("empty", self.replay("admin", [{"key":"search", "value":"SÃO travel Rita"}]))
+        selection = [{"key":"review"}, {"key":"check.1"}, {"shortcut":"escape"}]
+        tree = self.replay("admin", selection)
+        self.assertNotIn("selection", tree)
+        self.assertEqual(tree["filter"]["value"], 2)
+        tree = self.replay("admin", selection + [{"shortcut":"escape"}])
+        self.assertEqual(tree["filter"]["value"], 0)
+        tree = self.replay("admin", [{"key":"edit.0"}, {"key":"body","value":"First draft"},
+                                     {"shortcut":"s"}, {"key":"edit.0"}])
+        self.assertEqual(tree["body"]["value"], "First draft")
+
+    def test_phone_sort_and_saved_view(self):
+        phone = [{"width":390, "height":720}]
+        steps = phone + [{"key":"page.next"}, {"key":"sort.mobile","value":"3"}]
+        tree = self.replay("admin", steps)
+        self.assertEqual(tree["sort.mobile"]["value"], 3)
+        self.assertIn("edit.11", tree)
+        self.assertEqual(tree["page.total"]["value"], "1–8 of 18")
+        save = steps + [{"key":"navigation","value":"7"}, {"key":"title","value":"Reading list"},
+                        {"key":"confirm"}, {"key":"navigation","value":"2"}]
+        tree = self.replay("admin", save + [{"key":"navigation","value":"7"}])
+        self.assertEqual(tree["sort.mobile"]["value"], 3)
+        self.assertEqual(tree["page.title"]["value"], "Reading list")
+        self.assertNotIn("dialog", tree)
+        tree = self.replay("admin", save + [{"key":"navigation","value":"7"},
+                                           {"key":"sort.mobile","value":"0"}])
+        self.assertEqual(tree["page.title"]["value"], "Stories")
+
+    def test_table_alignment_and_long_view(self):
+        for start in [[], [{"key":"settings"}, {"key":"compact"}, {"key":"cancel"}]]:
+            tree = self.replay("admin", start)
+            self.assertEqual(tree["sort.0"]["frame"][0], tree["edit.0"]["frame"][0])
+            self.assertEqual(tree["sort.2"]["frame"][0]+12, tree["story.0.topic"]["frame"][0])
+        title = "Coastal walks and local heritage — awaiting editorial review"
+        tree = self.replay("admin", [{"width":320,"height":600}, {"key":"navigation","value":"7"},
+                                     {"key":"title","value":title}, {"key":"confirm"}])
+        self.assertEqual(tree["page.title"]["value"], "Saved")
+        self.assertEqual(tree["page.title"]["help"], title)
+        self.assertLessEqual(tree["page.title"]["textWidth"],tree["page.title"]["frame"][2])
+
     def test_queries_and_preferences(self):
         tree = self.replay("admin", [{"key": "filter", "value": "2"}, {"key": "saveView"},
             {"key": "title", "value": "Editorial"}, {"key":"confirm"}, {"key":"stories"}, {"key":"saved"},

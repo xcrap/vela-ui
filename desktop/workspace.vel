@@ -119,8 +119,8 @@ fn rail(mut v: stringVector, s: stories.Screen, p: theme.Palette, saved: string,
     desktop.end(mut v)
     desktop.spacer(mut v, "brand.gap", 0, 16)
     kit.type(mut v, "workspace", "   WORKSPACE", 11, "medium", p.muted)
-    review = s.section == 0 && q.filter == 2 && q.search == ""
-    drafts = s.section == 0 && q.filter == 3 && q.search == ""
+    review = s.section == stories.Section.Stories && q.filter == 2 && q.search == ""
+    drafts = s.section == stories.Section.Stories && q.filter == 3 && q.search == ""
     archived = 0
     pending = 0
     writing = 0
@@ -131,19 +131,21 @@ fn rail(mut v: stringVector, s: stories.Screen, p: theme.Palette, saved: string,
         else if rows[start + stories.status] == "1" { pending = pending + 1 }
         else if rows[start + stories.status] == "2" { writing = writing + 1 }
     }
-    kit.nav(mut v, "overview", "Overview", "square.grid.2x2", s.section == 2, p)
-    collectionLink(mut v, "stories", "Stories", "doc.text", total - archived, s.section == 0 && !review && !drafts, p)
-    collectionLink(mut v, "archive", "Archive", "archivebox", archived, s.section == 1, p)
+    kit.nav(mut v, "overview", "Overview", "square.grid.2x2", s.section == stories.Section.Overview, p)
+    collectionLink(mut v, "stories", "Stories", "doc.text", total - archived, s.section == stories.Section.Stories && !review && !drafts, p)
+    collectionLink(mut v, "archive", "Archive", "archivebox", archived, s.section == stories.Section.Archive, p)
     desktop.spacer(mut v, "views.gap", 0, 20)
     kit.type(mut v, "views.title", "   SAVED VIEWS", 11, "medium", p.muted)
     collectionLink(mut v, "review", "Needs review", "clock", pending, review, p)
     collectionLink(mut v, "drafts", "Drafts", "pencil", writing, drafts, p)
     if saved != "" {
-        kit.nav(mut v, "saved", saved, "bookmark.fill", false, p)
+        label = saved
+        if headlineLines(saved, 176) > 1 { label = "Saved view" }
+        kit.nav(mut v, "saved", label, "bookmark.fill", s.section == stories.Section.Saved, p)
         desktop.tooltip(mut v, saved)
     }
     kit.nav(mut v, "saveView", "Save current view", "plus", false, p)
-    desktop.disabled(mut v, s.section != 0)
+    desktop.disabled(mut v, !stories.library(s.section))
     desktop.spacer(mut v, "rail.flex", 0, desktop.grow)
     kit.nav(mut v, "commands", "Commands   ⌘K", "command", false, p)
     desktop.shortcut(mut v, "k")
@@ -167,7 +169,8 @@ fn heading(mut v: stringVector, s: stories.Screen, p: theme.Palette, width: u64,
     if width < 370 { gap = 8 }
     desktop.row(mut v, "page.head", gap)
     if narrow {
-        items = "Stories\nOverview\nArchive\nNeeds review\nDrafts\nSettings\nCommands\nSave current view"
+        items = "Stories\nOverview\nArchive\nNeeds review\nDrafts\nSettings\nCommands"
+        if stories.library(s.section) { items = items + "\nSave current view" }
         if saved != "" { items = items + "\n" + saved }
         kit.menu(mut v, "navigation", "Menu", items, p)
         desktop.size(mut v, 86, 38)
@@ -175,12 +178,25 @@ fn heading(mut v: stringVector, s: stories.Screen, p: theme.Palette, width: u64,
         desktop.style(mut v, "text", "left")
     }
     headline = "Stories"
-    if s.section == 1 { headline = "Archive" }
-    if s.section == 2 { headline = "Overview" }
+    if s.section == stories.Section.Saved {
+        headline = saved
+        // Keep the menu and New story reachable even with a long view name.
+        available = 0
+        if narrow {
+            if width > 264 { available = width - 264 }
+        } else { available = (width - 422) * 3 / 4 }
+        if headlineLines(saved, available) > 1 {
+            headline = "Saved view"
+            if width < 390 { headline = "Saved" }
+        }
+    }
+    if s.section == stories.Section.Archive { headline = "Archive" }
+    if s.section == stories.Section.Overview { headline = "Overview" }
     points = 28
     if narrow { points = 21 }
     kit.type(mut v, "page.title", headline, points, "bold", p.ink)
-    if s.section == 0 {
+    if s.section == stories.Section.Saved { desktop.tooltip(mut v, saved) }
+    if stories.library(s.section) {
         kit.action(mut v, "new", "New story", "plus", kit.Style.Solid, p)
         desktop.size(mut v, 124, 36)
         if narrow { desktop.size(mut v, 119, 38) }
@@ -346,13 +362,9 @@ fn toolbar(mut v: stringVector, q: table.Query, s: stories.Screen, p: theme.Pale
             desktop.shortcut(mut v, "escape")
         }
         if small {
-            direction = "arrow.up.arrow.down"
-            if q.column == 0 {
-                direction = "arrow.up"
-                if q.descending { direction = "arrow.down" }
-            }
-            kit.action(mut v, "sort.0", "Sort title", direction, kit.Style.Outline, p)
-            desktop.size(mut v, 114, 36)
+            choices = "Oldest first\nLatest first\nTitle ↑\nTitle ↓\nAuthor ↑\nAuthor ↓\nTopic ↑\nTopic ↓\nStatus ↑\nStatus ↓"
+            kit.dropdown(mut v, "sort.mobile", "Sort stories", choices, stories.orderIndex(q), p)
+            desktop.size(mut v, 124, 36)
         } else {
             kit.action(mut v, "columns", "Columns", "rectangle.split.3x1", kit.Style.Outline, p)
             desktop.size(mut v, 116, 36)
@@ -373,10 +385,11 @@ fn toolbar(mut v: stringVector, q: table.Query, s: stories.Screen, p: theme.Pale
             desktop.row(mut v, "tools.bottom", 8)
         }
         kit.action(mut v, "clear", "Clear", "", kit.Style.Outline, p)
+        desktop.shortcut(mut v, "escape")
         if !small { desktop.size(mut v, 74, 36) }
         else { desktop.size(mut v, 0, 36) }
         title = "Archive"
-        if s.section == 1 { title = "Restore" }
+        if s.section == stories.Section.Archive { title = "Restore" }
         kit.action(mut v, "bulk", title, "archivebox", kit.Style.Solid, p)
         if !small { desktop.size(mut v, 116, 36) }
         else { desktop.size(mut v, 0, 36) }
@@ -408,13 +421,16 @@ fn profile(mut v: stringVector, key: string, id: u64, size: u64) {
 fn cell(mut v: stringVector, column: u64, key: string, d: stories.Draft, p: theme.Palette) {
     if column == 1 { author(mut v, key, d, p) }
     if column == 2 {
-        kit.type(mut v, key + ".topic", "   " + stories.category(d.topic), 13, "normal", p.muted)
+        desktop.row(mut v, key + ".topiccell", 0)
         desktop.size(mut v, 96, 24)
+        desktop.spacer(mut v, key + ".topic.inset", 12, 0)
+        kit.type(mut v, key + ".topic", stories.category(d.topic), 13, "normal", p.muted)
+        desktop.end(mut v)
     }
     if column == 3 {
         desktop.row(mut v, key + ".statuscell", 0)
         desktop.size(mut v, 110, 24)
-        desktop.spacer(mut v, key + ".inset", 5, 0)
+        desktop.spacer(mut v, key + ".inset", 12, 0)
         ink = theme.status(p, d.status == 1, false)
         fill = theme.status(p, d.status == 1, true)
         if d.status == 2 { ink = p.muted
@@ -424,6 +440,14 @@ fn cell(mut v: stringVector, column: u64, key: string, d: stories.Draft, p: them
     }
 }
 
+fn rowHeight(headline: string, width: u64) -> u64 {
+    if width < 370 { return 74 }
+    // Reserve room for the checkbox, artwork, insets and gap. The heading
+    // estimate uses a 21 point font while rows use 14 points.
+    if headlineLines(headline, (width - 132) * 3 / 2) > 1 { return 74 }
+    return 62
+}
+
 fn gridRow(mut v: stringVector, d: stories.Draft, s: stories.Screen, p: theme.Palette, checked: bool, width: u64) {
     small = width < 680
     key = "story." + text(d.id)
@@ -431,14 +455,13 @@ fn gridRow(mut v: stringVector, d: stories.Draft, s: stories.Screen, p: theme.Pa
     desktop.row(mut v, key, 6)
     if !checked { animation.hoverWithin(mut v, p.sidebar) }
     desktop.size(mut v, 0, scale.line)
-    if small { desktop.size(mut v, 0, 62) }
-    if width < 370 { desktop.size(mut v, 0, 74) }
+    if small { desktop.size(mut v, 0, rowHeight(d.title, width)) }
     desktop.padding(mut v, 11, 0)
     if checked { desktop.background(mut v, p.wash)
         desktop.radius(mut v, 0) }
     desktop.checkbox(mut v, "check." + text(d.id), "", checked)
     desktop.size(mut v, 24, 24)
-    desktop.semantics(mut v, "AXCheckBox", "Select story " + text(d.id + 1))
+    desktop.semantics(mut v, "AXCheckBox", "Select " + d.title)
     if small {
         desktop.row(mut v, "edit." + text(d.id), 8)
         desktop.size(mut v, 0, desktop.grow)
@@ -457,7 +480,7 @@ fn gridRow(mut v: stringVector, d: stories.Draft, s: stories.Screen, p: theme.Pa
         desktop.column(mut v, key + ".details", 0, 0)
         title = d.title
         kit.type(mut v, key + ".title", title, scale.body, "medium", p.ink)
-        if width < 370 && title.len > 24 {
+        if rowHeight(title, width) == 74 && title.len > 12 {
             desktop.wrap(mut v, 2)
             desktop.size(mut v, 0, 38)
         }
@@ -501,7 +524,10 @@ fn header(mut v: stringVector, q: table.Query, s: stories.Screen, p: theme.Palet
     desktop.semantics(mut v, "AXCheckBox", "Select this page")
     desktop.size(mut v, 24, 24)
     if s.mask == 0 { kit.type(mut v, "mobile.label", "Stories", 12, "medium", p.muted) }
-    else { table.heading(mut v, "sort.0", "Story", 0, q, 0, p) }
+    else {
+        if !s.compact { desktop.spacer(mut v, "header.cover", 46, 1) }
+        table.heading(mut v, "sort.0", "Story", 0, q, 0, p)
+    }
     for j in 1..4 {
         col = j
         if s.swapped && j < 3 { col = 3 - j }
@@ -527,10 +553,13 @@ fn library(mut v: stringVector, s: stories.Screen, q: table.Query, selection: ta
     desktop.size(mut v, 0, desktop.grow)
     if ids.len > 0 {
         scale = theme.density(s.compact)
-        line = scale.line + 1
-        if small { line = 63 }
-        if width < 370 { line = 75 }
-        desktop.bounds(mut v, 0, desktop.grow, 0, 40 + (bounds.stop - bounds.start) * line)
+        height = 40
+        if small {
+            for j in bounds.start..bounds.stop {
+                height = height + rowHeight(rows[ids[j] * stories.fields], width) + 1
+            }
+        } else { height = height + (bounds.stop - bounds.start) * (scale.line + 1) }
+        desktop.bounds(mut v, 0, desktop.grow, 0, height)
     }
     desktop.border(mut v, p.rule)
     desktop.radius(mut v, 10)
@@ -540,7 +569,7 @@ fn library(mut v: stringVector, s: stories.Screen, q: table.Query, selection: ta
     desktop.scroll(mut v, "bodyList", 0, desktop.grow)
     if ids.len == 0 {
         if q.search == "" && q.filter == 0 {
-            if s.section == 1 {
+            if s.section == stories.Section.Archive {
                 notice.empty(mut v, "empty", "archivebox", "Archive is empty", "Archived stories will appear here.", "View stories", p)
             } else {
                 notice.empty(mut v, "empty", "doc.text", "No stories yet", "Start with a new draft.", "New story", p)
@@ -558,11 +587,12 @@ fn library(mut v: stringVector, s: stories.Screen, q: table.Query, selection: ta
     if small { table.pager(mut v, "page", bounds, ids.len, p) }
     else { table.pageControls(mut v, "page", bounds, ids.len, q.size, p) }
 }
-fn buttons(mut v: stringVector, label: string, disabled: bool, p: theme.Palette) {
+fn buttons(mut v: stringVector, label: string, shortcut: string, disabled: bool, p: theme.Palette) {
     desktop.row(mut v, "dialog.actions", 8)
     kit.action(mut v, "cancel", "Cancel", "", kit.Style.Outline, p)
     kit.action(mut v, "confirm", label, "", kit.Style.Solid, p)
-    desktop.shortcut(mut v, "return")
+    desktop.shortcut(mut v, shortcut)
+    if shortcut == "s" { desktop.tooltip(mut v, "Save story (⌘S / Ctrl+S)") }
     desktop.disabled(mut v, disabled)
     desktop.end(mut v)
 }
@@ -667,7 +697,7 @@ fn dialog(mut v: stringVector, s: stories.Screen, d: stories.Draft, p: theme.Pal
             desktop.style(mut v, "reading", "1")
             desktop.end(mut v)
         }
-        buttons(mut v, "Save story", error != "", p)
+        buttons(mut v, "Save story", "s", error != "", p)
     } else if s.panel == stories.Panel.Discard {
         kit.overlay(mut v, "dialog", "Discard changes?", 404, false, p)
         message = "Your edits to this story will be lost."
@@ -681,12 +711,12 @@ fn dialog(mut v: stringVector, s: stories.Screen, d: stories.Draft, p: theme.Pal
         desktop.end(mut v)
     } else if s.panel == stories.Panel.Archive {
         label = "Archive"
-        if s.section == 1 { label = "Restore" }
+        if s.section == stories.Section.Archive { label = "Restore" }
         amount = text(selected) + " stories"
         if selected == 1 { amount = "1 story" }
         kit.overlay(mut v, "dialog", label + " " + amount + "?", 398, false, p)
         kit.type(mut v, "dialog.message", "You can undo this after confirming.", 14, "normal", p.muted)
-        buttons(mut v, label, false, p)
+        buttons(mut v, label, "return", false, p)
     } else if s.panel == stories.Panel.Columns {
         kit.overlay(mut v, "dialog", "Table columns", 352, false, p)
         desktop.checkbox(mut v, "col.1", "Author", table.visible(s.mask, 1))
@@ -709,7 +739,7 @@ fn dialog(mut v: stringVector, s: stories.Screen, d: stories.Draft, p: theme.Pal
         kit.overlay(mut v, "dialog", "Save current view", 416, false, p)
         kit.type(mut v, "dialog.message", "Save this search, status and sort order.", 13, "normal", p.muted)
         kit.input(mut v, "title", "View name", d.title, "", p)
-        buttons(mut v, "Save view", kit.required(d.title) != "", p)
+        buttons(mut v, "Save view", "return", kit.required(d.title) != "", p)
     } else if s.panel == stories.Panel.Commands {
         kit.overlay(mut v, "dialog", "Commands", 456, false, p)
         kit.search(mut v, "command", "Find a command", d.title)
@@ -734,6 +764,9 @@ fn draw(mut v: stringVector, s: stories.Screen, d: stories.Draft, q: table.Query
     p = theme.light()
     if s.dark { p = theme.dark() }
     desktop.stack(mut v, "root")
+    if s.panel == stories.Panel.Discard || (s.panel == stories.Panel.Edit && stories.unsaved(rows, d)) {
+        desktop.style(mut v, "unsaved", "1")
+    }
     desktop.background(mut v, p.paper)
     desktop.radius(mut v, 0)
     desktop.row(mut v, "shell", 0)
@@ -753,7 +786,7 @@ fn draw(mut v: stringVector, s: stories.Screen, d: stories.Draft, q: table.Query
     desktop.column(mut v, "main", gap, pad)
     desktop.size(mut v, 0, desktop.grow)
     heading(mut v, s, p, width, saved)
-    if s.section == 2 { overview(mut v, rows, p, width) }
+    if s.section == stories.Section.Overview { overview(mut v, rows, p, width) }
     else {
         visible = s
         if width < 1100 { visible.mask = s.mask & 11 }

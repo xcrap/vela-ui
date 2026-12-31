@@ -95,7 +95,7 @@ fn main() {
         if s.dark { window.theme(desktop.Theme.Dark) }
         else { window.theme(desktop.Theme.Light) }
         q.size = pageSize
-        stories.find(rows, q, s.section == 1, mut ids)
+        stories.find(rows, q, s.section == stories.Section.Archive, mut ids)
         bounds = table.page(q, ids.len)
         q.page = bounds.index
         v = stringVector()
@@ -129,16 +129,18 @@ fn main() {
             if e.number == 4 { key = "drafts" }
             if e.number == 5 { intent = messages.App.Preferences }
             if e.number == 6 { intent = messages.App.Commands }
-            if e.number == 7 { intent = messages.App.SaveView }
-            if e.number == 8 { key = "saved" }
+            if e.number == 7 && stories.library(s.section) { intent = messages.App.SaveView }
+            else if e.number >= 7 && savedName != "" { key = "saved" }
         }
         if key == "empty.action" && q.search == "" && q.filter == 0 {
-            if s.section == 1 { key = "stories" }
+            if s.section == stories.Section.Archive { key = "stories" }
             else {
                 key = "new"
                 intent = messages.App.New
             }
         }
+        queryChanged = key == "filters.clear" || key == "empty.action" || key == "search" || key == "filter" || contains(key, "sort.")
+        if queryChanged && s.section == stories.Section.Saved { s.section = stories.Section.Stories }
         if key == "keep" || (intent == messages.App.Cancel && s.panel == stories.Panel.Discard) {
             s.panel = stories.Panel.Edit
             if d.highlight == 0 { window.focus("title") }
@@ -181,7 +183,7 @@ fn main() {
                 if kit.required(d.title) != "" { continue }
                 if s.panel == stories.Panel.Edit {
                     if d.id == rows.len / stories.fields {
-                        s.section = 0
+                        s.section = stories.Section.Stories
                         q = initial()
                         q.descending = true
                     }
@@ -192,12 +194,13 @@ fn main() {
                     saved = q
                     saved.page = 0
                     savedName = d.title
+                    s.section = stories.Section.Saved
                     store = true
                     s.notice = "View saved"
                 }
                 s.restore = false
             } else if s.panel == stories.Panel.Archive {
-                undoRestored = s.section == 1
+                undoRestored = s.section == stories.Section.Archive
                 stories.moveSelected(mut rows, ids, selection, marks, mut undo, undoRestored)
                 s.notice = "Archived " + text(undo.len)
                 if undoRestored { s.notice = "Restored " + text(undo.len) }
@@ -240,6 +243,9 @@ fn main() {
             store = true
         } else if key == "page.back" && bounds.index > 0 { q.page = bounds.index - 1 }
         else if key == "page.next" && bounds.stop < ids.len { q.page = bounds.index + 1 }
+        else if key == "sort.mobile" {
+            q = stories.orderBy(q, e.number)
+        }
         else if key == "filter" || key == "search" {
             if key == "filter" { q.filter = e.number }
             else { q.search = e.value }
@@ -251,7 +257,7 @@ fn main() {
             }
         } else if key == "selectAll" || key == "clear" {
             selection = table.reset(selection, key == "selectAll")
-        } else if s.section == 2 && contains(key, "review.") {
+        } else if s.section == stories.Section.Overview && contains(key, "review.") {
             for id in ids {
                 if key == "review." + text(id) {
                     d = stories.read(rows, id)
@@ -260,19 +266,22 @@ fn main() {
                     break
                 }
             }
-        } else if intent == messages.App.Search && s.section != 2 {
+        } else if intent == messages.App.Search && s.section != stories.Section.Overview {
             s.panel = stories.Panel.None
             window.focus("search")
             reset = true
         } else if key == "stories" || key == "overview" || intent == messages.App.Overview || key == "archive" || intent == messages.App.Archive || key == "review" || key == "drafts" || key == "saved" || intent == messages.App.Search || contains(key, "stats.") || contains(key, "author.") {
             s.panel = stories.Panel.None
-            s.section = 0
+            s.section = stories.Section.Stories
             q = initial()
-            if key == "archive" || intent == messages.App.Archive { s.section = 1 }
-            if key == "overview" || intent == messages.App.Overview { s.section = 2 }
+            if key == "archive" || intent == messages.App.Archive { s.section = stories.Section.Archive }
+            if key == "overview" || intent == messages.App.Overview { s.section = stories.Section.Overview }
             if key == "review" { q.filter = 2 }
             if key == "drafts" { q.filter = 3 }
-            if key == "saved" { q = saved }
+            if key == "saved" {
+                s.section = stories.Section.Saved
+                q = saved
+            }
             for j in 0..4 {
                 if key == "stats." + text(j) { q.filter = j + 1 }
                 if key == "author." + text(j) { q.search = stories.name(j) }
@@ -283,7 +292,9 @@ fn main() {
             reset = true
         } else {
             for j in 0..4 {
-                if key == "sort." + text(j) { q = table.order(q, j) }
+                if key == "sort." + text(j) {
+                    q = table.order(q, j)
+                }
             }
             for j in bounds.start..bounds.stop {
                 id = ids[j]
@@ -296,7 +307,7 @@ fn main() {
             }
         }
         if reset { selection = table.reset(selection, false) }
-        if s.section != 2 && (key == "filters.clear" || key == "empty.action" || key == "page.size" || key == "page.back" || key == "page.next" || key == "search" || key == "filter" || contains(key, "sort.")) {
+        if s.section != stories.Section.Overview && (queryChanged || key == "page.size" || key == "page.back" || key == "page.next") {
             window.scrollTo("bodyList", 0)?
         }
         if changed { window.save("studio.catalog.v2", stories.pack(rows))? }

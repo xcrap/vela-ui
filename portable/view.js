@@ -286,12 +286,20 @@ function update(el,n) {
       break
   }
 }
+// Only keep a beforeunload handler while the application has unsaved edits.
+// Clean views remain eligible for browser back/forward caching.
+function warnUnsaved(e) {
+  e.preventDefault()
+  e.returnValue=true
+}
 function render(next) {
   const before = new Map()
   if(!reduced())for(const el of views.values()){
     if(el.dataset.shared)before.set(el.dataset.shared,el.getBoundingClientRect())
   }
   state=next
+  if(state.nodes.some(n=>n.style.unsaved==='1'))addEventListener('beforeunload',warnUnsaved)
+  else removeEventListener('beforeunload',warnUnsaved)
   document.title=state.title
   document.documentElement.style.colorScheme=['light dark','light','dark'][state.theme]
   root.style.width=px(state.width);root.style.height=px(state.height)
@@ -366,8 +374,11 @@ document.addEventListener('keydown',e=>{
   }
   const chord=ctrl?k:k==='escape'?'escape':k==='enter'?'return':'key+'+k.replace('arrow','')
   if(!state)return
-  const match=state.nodes.find(n=>n.shortcut===chord&&!n.disabled&&(!modal||modal.contains(views.get(n.key))))
+  const inScope=n=>n.shortcut===chord&&(!modal||modal.contains(views.get(n.key)))
+  const match=state.nodes.find(n=>!n.disabled&&inScope(n))
   if(match){e.preventDefault();send(0,match.key)}
+  // A disabled editor shortcut must not fall through to the browser's Save Page.
+  else if(ctrl&&modal&&state.nodes.some(inScope))e.preventDefault()
   else if(state.bindings[chord]&&!modal){e.preventDefault();send(13,state.bindings[chord])}
 })
 if(document.querySelector('meta[name=vela-wasm]'))local=await (await import('./model.js')).standalone()

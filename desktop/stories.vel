@@ -17,8 +17,9 @@ const topics = "Travel\nCulture\nNature\nFood"
 const states = "Published\nIn review\nDraft"
 
 enum Panel { None, Edit, Archive, Columns, Commands, SaveView, Settings, Discard }
+enum Section { Stories, Archive, Overview, Saved }
 struct Screen {
-    section: u64
+    section: Section
     panel: Panel
     dark: bool
     compact: bool
@@ -37,7 +38,11 @@ struct Draft {
     body: string
     highlight: u64
 }
-fn screen() -> Screen { return Screen(0, Panel.None, false, false, 15, false, "", false) }
+fn screen() -> Screen { return Screen(Section.Stories, Panel.None, false, false, 15, false, "", false) }
+fn library(section: Section) -> bool {
+    return section == Section.Stories || section == Section.Saved
+}
+
 struct Command {
     key: string
     title: string
@@ -169,9 +174,35 @@ fn apply(mut rows: stringVector, d: Draft) -> Result {
     return success("")
 }
 
+// Tokenize once per query. ASCII whitespace never splits a UTF-8 scalar.
+fn searchTerms(query: string, mut terms: stringVector) {
+    folded = table.fold(query)
+    at = 0
+    while at < folded.len {
+        if folded[at] <= 32 {
+            at = at + 1
+            continue
+        }
+        start = at
+        while at < folded.len && folded[at] > 32 { at = at + 1 }
+        term = slice(folded, start, at)
+        if term.ok { push(mut terms, term.value) }
+    }
+}
+
+fn matches(d: Draft, terms: stringVector) -> bool {
+    if terms.len == 0 { return true }
+    fieldsText = table.fold(d.title + " " + name(d.author) + " " + category(d.topic))
+    for term in terms {
+        if !contains(fieldsText, term) { return false }
+    }
+    return true
+}
+
 fn find(rows: stringVector, q: table.Query, archived: bool, mut ids: vector) {
     clear(mut ids)
-    needle = table.fold(q.search)
+    terms = stringVector()
+    searchTerms(q.search, mut terms)
     keys = stringVector()
     for i in 0..(rows.len / fields) {
         d = read(rows, i)
@@ -182,7 +213,7 @@ fn find(rows: stringVector, q: table.Query, archived: bool, mut ids: vector) {
         push(mut keys, table.fold(sortKey))
         if (rows[i * fields + archive] == "1") != archived { continue }
         if q.filter != 0 && q.filter != d.status + 1 { continue }
-        if needle != "" && !contains(table.fold(d.title + " " + name(d.author) + " " + category(d.topic)), needle) { continue }
+        if !matches(d, terms) { continue }
         push(mut ids, i)
     }
     if q.column < 4 { table.sortRows(mut ids, keys, q.descending) }
@@ -194,6 +225,25 @@ fn find(rows: stringVector, q: table.Query, archived: bool, mut ids: vector) {
         }
     }
 }
+// Phone choices start with the original and reverse insertion orders.
+// Each remaining pair corresponds to one desktop column.
+fn orderIndex(q: table.Query) -> u64 {
+    choice = 0
+    if q.column < 4 { choice = 2 + 2 * q.column }
+    if q.descending { choice = choice + 1 }
+    return choice
+}
+
+fn orderBy(q: table.Query, choice: u64) -> table.Query {
+    if choice >= 10 { fail("invalid story order") }
+    next = q
+    next.column = 4
+    if choice >= 2 { next.column = choice / 2 - 1 }
+    next.descending = choice % 2 == 1
+    next.page = 0
+    return next
+}
+
 fn moveSelected(mut rows: stringVector, ids: vector, selection: table.Selection, marks: dict, mut undo: vector, restoring: bool) {
     clear(mut undo)
     for id in ids {
