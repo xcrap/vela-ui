@@ -133,7 +133,7 @@ packages/vela-ui/ui run packages/vela-ui/desktop/admin.vel --snapshot .build/adm
 packages/vela-ui/ui audit .build/admin.json --pixels --strict
 ```
 
-The audit checks bounds, overlap, small targets, text width, missing labels and declared contrast. `--pixels` also flags sampled contrast below 3:1 on fully visible labels and actions. It compares the lightest and darkest sampled pixels in each text region. Icons, images or gradients can affect that estimate. Review the image alongside the report. `--strict` exits with an error on findings. For a live Mac window, use `window.capture`, `window.inspect` and `services.diagnostics` for a screenshot, tree and frame counters.
+The audit checks bounds, overlap, small targets, text width, wrapped text height, missing labels and declared contrast. For wrapped labels, the Mac inspector measures the paragraph at its displayed width. The audit reports a text overflow if the paragraph needs more height than the frame provides. `--pixels` also flags sampled contrast below 3:1 on fully visible labels and actions. It compares the lightest and darkest sampled pixels in each text region. Icons, images or gradients can affect that estimate. Review the image alongside the report. `--strict` exits with an error on findings. For a live Mac window, use `window.capture`, `window.inspect` and `services.diagnostics` for a screenshot, tree and frame counters.
 
 For tests without a display use portable replay. It sends events directly to the Vela loop and prints the final frame as JSON.
 

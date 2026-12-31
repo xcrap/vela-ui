@@ -68,7 +68,12 @@ class Portable(unittest.TestCase):
             nodes = {item["key"]: item for item in state["nodes"]}
             self.assertIn("navigation", nodes)
             self.assertNotIn("rail", nodes)
-            self.assertEqual(nodes["edit.19"]["title"], "Lagoa 🌊: north")
+            # On phones the entire summary opens the editor. Its accessible
+            # name and the visible title must both preserve the input.
+            self.assertEqual(nodes["edit.19"]["style"]["label"], "Lagoa 🌊: north")
+            self.assertEqual(nodes["edit.19"]["style"]["click"], "1")
+            self.assertEqual(nodes["story.19.title"]["title"], "Lagoa 🌊: north")
+            self.assertEqual(nodes["story.19.details"]["parent"], "edit.19")
 
     def test_vela(self):
         output = run(ROOT / "vela", "run", DESKTOP / "desktop_test.vel")
@@ -205,10 +210,31 @@ class Native(unittest.TestCase):
         self.assertEqual(tree["edit.19"]["label"], title)
         self.assertEqual(tree["story.19.status"]["value"], "In review")
         self.assertEqual(tree["story.19.writer"]["value"], "Rita Lopes")
-        tree = self.replay("admin", steps + [{"key":"open.19"}, {"key":"title","value":"No"},
-                                             {"shortcut":"escape"}])
+        closing = steps + [{"key":"open.19"}, {"key":"title","value":"No"}, {"shortcut":"escape"}]
+        tree = self.replay("admin", closing)
+        self.assertTrue(tree["keep"]["focused"])
+        self.assertEqual(tree["discard"]["label"], "Discard changes")
+        tree = self.replay("admin", closing + [{"key":"discard"}])
         self.assertEqual(tree["edit.19"]["label"],title)
         self.assertNotIn("dialog",tree)
+
+    def test_story_changes(self):
+        for field, value in (("body", "A new paragraph"), ("author", "2"), ("topic", "1"), ("status", "1")):
+            with self.subTest(field=field):
+                steps = [{"key":"edit.0"}, {"key":field, "value":value}, {"key":"cancel"}]
+                tree = self.replay("admin", steps)
+                self.assertIn("discard", tree)
+                tree = self.replay("admin", steps + [{"shortcut":"escape"}])
+                self.assertEqual(str(tree[field]["value"]), value)
+        for steps in ([{"key":"new"}], [{"key":"edit.0"},{"key":"mode", "value":"1"}],
+                      [{"key":"edit.0"},{"key":"status","value":"1"},{"key":"status","value":"0"}]):
+            self.assertNotIn("dialog", self.replay("admin", steps + [{"key":"cancel"}]))
+        steps = [{"width":320,"height":620},{"key":"new"},{"key":"body","value":"No title yet"},
+                 {"key":"mode","value":"1"},{"key":"cancel"},{"key":"keep"}]
+        tree = self.replay("admin", steps)
+        self.assertEqual(tree["preview.copy"]["value"], "No title yet")
+        self.assertFalse(tree["confirm"]["enabled"])
+        self.assertEqual(tree["root"]["frame"][2], 320)
 
     def test_writing(self):
         body = "One two\n\nThree 🌊"
@@ -222,6 +248,27 @@ class Native(unittest.TestCase):
         self.assertEqual(tree["body"]["value"], body)
         tree = self.replay("admin", [{"key":"search", "value":"missing-title"}, {"key":"empty.action"}])
         self.assertIn("edit.0", tree)
+
+    def test_phone_review_and_paging(self):
+        steps = [{"width":320,"height":600}]
+        tree = self.replay("admin", steps)
+        self.assertGreaterEqual(tree["edit.1"]["frame"][3], 44)
+        self.assertGreater(tree["story.1.title"]["textHeight"], 20)
+        path = self.folder / "phone.json"
+        path.write_text(json.dumps(tree))
+        self.assertEqual(json.loads(run(UI, "audit", path, "--strict", "--pixels").stdout), [])
+        tree["story.1.title"]["textHeight"] = tree["story.1.title"]["frame"][3] + 8
+        path.write_text(json.dumps(tree))
+        result = run(UI, "audit", path, "--strict", check=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("text-overflow", result.stdout)
+        steps.extend([{"key":"page.all"}, {"key":"selectAll"}, {"key":"bulk"}, {"key":"confirm"}])
+        tree = self.replay("admin", steps)
+        _, y, _, h = tree["page"]["frame"]
+        self.assertLessEqual(y+h, tree["notice"]["frame"][1])
+        tree = self.replay("admin", steps + [{"key":"empty.action"}])
+        self.assertIn("body", tree)
+        self.assertFalse(tree["confirm"]["enabled"])
 
     def test_history(self):
         tape = self.folder / "ime.json"

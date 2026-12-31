@@ -53,9 +53,11 @@ packages/vela-ui/ui run packages/vela-ui/desktop/list.vel
 
 Open **Overview** and pick a story from **Needs review**. Read the article under **Preview**, switch to **Write** and change the publication status. Saving removes a published story from the review queue. Choose **New story** (⌘N) to write a draft. The editor keeps a live word count and saves the title, author, topic, status and body.
 
+Change a paragraph and press Escape. **Keep editing** returns to the same draft, including its preview. **Discard changes** leaves the saved story intact. Cancel and clicks outside the editor offer the same choice. Revert your edits and the editor closes immediately. Save before quitting the app or reloading a browser tab.
+
 Use the Stories view to manage the collection. Search with ⌘F or choose a status. Click a heading to sort. Escape clears filters and preserves the sort. Choose a page size in the footer. **Save current view** remembers one named search, status and sort order. **Columns** controls visibility and the order of Topic and Author. Open **Commands** (⌘K) and type part of a command, move with ↑ or ↓ and press Return. **Settings** switches appearance and row density.
 
-Check a row, choose **Select all matches**, then uncheck one on another page. Archive the selection and choose **Undo**. The app keeps selection by story ID across pages. Resize the window to see the navigation collapse and bylines move under story titles.
+Check a row, choose **Select all matches**, then uncheck one on another page. Archive the selection and choose **Undo**. The app keeps selection by story ID across pages. Sidebar counts follow edits, archives and undo. At phone widths, tap a cover, title or byline to edit. The checkbox stays separate for selection.
 
 The example starts with local sample data. The Mac app keeps edits and preferences in user defaults. Browser and Qt sessions keep them in memory. There is no remote CMS. See [the application guide](docs/desktop.md) for the architecture, portable hosts, mobile views and platform limits.
 

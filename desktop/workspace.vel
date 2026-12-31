@@ -81,7 +81,31 @@ fn cover(i: u64) -> string {
         desktop.polygon(sky, "250 793 850 768 578 884 850 1000 124 1000 465 893")
 }
 
-fn rail(mut v: stringVector, s: stories.Screen, p: theme.Palette, saved: string, q: table.Query) {
+fn collectionLink(mut v: stringVector, key: string, label: string, symbol: string, count: u64, selected: bool, p: theme.Palette) {
+    desktop.row(mut v, key, 8)
+    desktop.size(mut v, 0, 37)
+    desktop.padding(mut v, 12, 0)
+    desktop.radius(mut v, 7)
+    desktop.clickable(mut v)
+    desktop.semantics(mut v, "AXButton", label + ", " + text(count))
+    ink = p.ink
+    muted = p.muted
+    if selected {
+        desktop.background(mut v, p.wash)
+        ink = p.active
+        muted = p.active
+    } else { animation.hoverWithin(mut v, p.rule) }
+    desktop.icon(mut v, key + ".icon", symbol, label, 16)
+    desktop.foreground(mut v, ink)
+    kit.type(mut v, key + ".label", label, 14, "medium", ink)
+    kit.type(mut v, key + ".count", text(count), 12, "digits", muted)
+    desktop.size(mut v, 24, 21)
+    if count > 999 { desktop.size(mut v, 36, 21) }
+    desktop.style(mut v, "text", "right")
+    desktop.end(mut v)
+}
+
+fn rail(mut v: stringVector, s: stories.Screen, p: theme.Palette, saved: string, q: table.Query, rows: stringVector) {
     desktop.column(mut v, "rail", 5, 16)
     desktop.size(mut v, 210, desktop.grow)
     desktop.background(mut v, p.sidebar)
@@ -97,14 +121,27 @@ fn rail(mut v: stringVector, s: stories.Screen, p: theme.Palette, saved: string,
     kit.type(mut v, "workspace", "   WORKSPACE", 11, "medium", p.muted)
     review = s.section == 0 && q.filter == 2 && q.search == ""
     drafts = s.section == 0 && q.filter == 3 && q.search == ""
+    archived = 0
+    pending = 0
+    writing = 0
+    total = rows.len / stories.fields
+    for i in 0..total {
+        start = i * stories.fields
+        if rows[start + stories.archive] == "1" { archived = archived + 1 }
+        else if rows[start + stories.status] == "1" { pending = pending + 1 }
+        else if rows[start + stories.status] == "2" { writing = writing + 1 }
+    }
     kit.nav(mut v, "overview", "Overview", "square.grid.2x2", s.section == 2, p)
-    kit.nav(mut v, "stories", "Stories", "doc.text", s.section == 0 && !review && !drafts, p)
-    kit.nav(mut v, "archive", "Archive", "archivebox", s.section == 1, p)
+    collectionLink(mut v, "stories", "Stories", "doc.text", total - archived, s.section == 0 && !review && !drafts, p)
+    collectionLink(mut v, "archive", "Archive", "archivebox", archived, s.section == 1, p)
     desktop.spacer(mut v, "views.gap", 0, 20)
     kit.type(mut v, "views.title", "   SAVED VIEWS", 11, "medium", p.muted)
-    kit.nav(mut v, "review", "Needs review", "clock", review, p)
-    kit.nav(mut v, "drafts", "Drafts", "pencil", drafts, p)
-    if saved != "" { kit.nav(mut v, "saved", saved, "bookmark.fill", false, p) }
+    collectionLink(mut v, "review", "Needs review", "clock", pending, review, p)
+    collectionLink(mut v, "drafts", "Drafts", "pencil", writing, drafts, p)
+    if saved != "" {
+        kit.nav(mut v, "saved", saved, "bookmark.fill", false, p)
+        desktop.tooltip(mut v, saved)
+    }
     kit.nav(mut v, "saveView", "Save current view", "plus", false, p)
     desktop.disabled(mut v, s.section != 0)
     desktop.spacer(mut v, "rail.flex", 0, desktop.grow)
@@ -124,13 +161,17 @@ fn rail(mut v: stringVector, s: stories.Screen, p: theme.Palette, saved: string,
     desktop.end(mut v)
 }
 
-fn heading(mut v: stringVector, s: stories.Screen, p: theme.Palette, narrow: bool, saved: string) {
-    desktop.row(mut v, "page.head", 12)
+fn heading(mut v: stringVector, s: stories.Screen, p: theme.Palette, width: u64, saved: string) {
+    narrow = width < 960
+    gap = 12
+    if width < 370 { gap = 8 }
+    desktop.row(mut v, "page.head", gap)
     if narrow {
         items = "Stories\nOverview\nArchive\nNeeds review\nDrafts\nSettings\nCommands\nSave current view"
-        if saved != "" { items = items + "\nSaved view" }
+        if saved != "" { items = items + "\n" + saved }
         kit.menu(mut v, "navigation", "Menu", items, p)
         desktop.size(mut v, 86, 38)
+        if width < 370 { desktop.size(mut v, 80, 38) }
         desktop.style(mut v, "text", "left")
     }
     headline = "Stories"
@@ -143,6 +184,7 @@ fn heading(mut v: stringVector, s: stories.Screen, p: theme.Palette, narrow: boo
         kit.action(mut v, "new", "New story", "plus", kit.Style.Solid, p)
         desktop.size(mut v, 124, 36)
         if narrow { desktop.size(mut v, 119, 38) }
+        if width < 370 { desktop.size(mut v, 111, 38) }
         desktop.shortcut(mut v, "n")
     }
     desktop.end(mut v)
@@ -169,7 +211,8 @@ fn bar(mut v: stringVector, key: string, value: u64, color: string, p: theme.Pal
     desktop.end(mut v)
 }
 
-fn overview(mut v: stringVector, rows: stringVector, p: theme.Palette, small: bool) {
+fn overview(mut v: stringVector, rows: stringVector, p: theme.Palette, width: u64) {
+    small = width < 680
     counts = array(7)
     queue = vector()
     for i in 0..(rows.len / stories.fields) {
@@ -222,6 +265,7 @@ fn overview(mut v: stringVector, rows: stringVector, p: theme.Palette, small: bo
         key = "review." + text(id)
         desktop.row(mut v, key, 12)
         desktop.size(mut v, 0, 51)
+        if width < 370 { desktop.size(mut v, 0, 64) }
         desktop.clickable(mut v)
         desktop.semantics(mut v, "AXButton", "Review " + d.title)
         animation.hoverWithin(mut v, p.sidebar)
@@ -229,7 +273,13 @@ fn overview(mut v: stringVector, rows: stringVector, p: theme.Palette, small: bo
         desktop.size(mut v, 52, 36)
         desktop.radius(mut v, 6)
         desktop.column(mut v, key + ".summary", 1, 0)
-        kit.type(mut v, key + ".title", d.title, 14, "medium", p.ink)
+        title = d.title
+        kit.type(mut v, key + ".title", title, 14, "medium", p.ink)
+        desktop.tooltip(mut v, title)
+        if width < 370 && title.len > 20 {
+            desktop.wrap(mut v, 2)
+            desktop.size(mut v, 0, 38)
+        }
         kit.type(mut v, key + ".author", stories.name(d.author) + "   ·   " + stories.category(d.topic), 12, "normal", p.muted)
         desktop.end(mut v)
         desktop.icon(mut v, key + ".open", "chevron.right", "Open story", 12)
@@ -269,7 +319,7 @@ fn overview(mut v: stringVector, rows: stringVector, p: theme.Palette, small: bo
     desktop.end(mut v)
 }
 
-fn toolbar(mut v: stringVector, q: table.Query, s: stories.Screen, p: theme.Palette, count: u64, small: bool) {
+fn toolbar(mut v: stringVector, q: table.Query, s: stories.Screen, p: theme.Palette, count: u64, total: u64, small: bool) {
     if small { desktop.column(mut v, "tools.mobile", 10, 0) }
     desktop.row(mut v, "tools", 10)
     if count == 0 {
@@ -310,18 +360,26 @@ fn toolbar(mut v: stringVector, q: table.Query, s: stories.Screen, p: theme.Pale
     } else {
         kit.type(mut v, "selection", text(count) + " selected", 14, "medium", p.active)
         if small { desktop.size(mut v, 0, 36) }
-        kit.action(mut v, "selectAll", "Select all matches", "", kit.Style.Plain, p)
-        desktop.size(mut v, 150, 34)
+        if count < total {
+            kit.action(mut v, "selectAll", "Select all matches", "", kit.Style.Plain, p)
+            desktop.size(mut v, 150, 34)
+        } else {
+            kit.type(mut v, "all.selected", "All matches selected", 13, "normal", p.muted)
+            desktop.style(mut v, "text", "right")
+            desktop.size(mut v, 148, 34)
+        }
         if small {
             desktop.end(mut v)
             desktop.row(mut v, "tools.bottom", 8)
         }
         kit.action(mut v, "clear", "Clear", "", kit.Style.Outline, p)
-        desktop.size(mut v, 74, 36)
+        if !small { desktop.size(mut v, 74, 36) }
+        else { desktop.size(mut v, 0, 36) }
         title = "Archive"
         if s.section == 1 { title = "Restore" }
         kit.action(mut v, "bulk", title, "archivebox", kit.Style.Solid, p)
-        desktop.size(mut v, 116, 36)
+        if !small { desktop.size(mut v, 116, 36) }
+        else { desktop.size(mut v, 0, 36) }
     }
     desktop.end(mut v)
     if small { desktop.end(mut v) }
@@ -366,19 +424,28 @@ fn cell(mut v: stringVector, column: u64, key: string, d: stories.Draft, p: them
     }
 }
 
-fn gridRow(mut v: stringVector, d: stories.Draft, s: stories.Screen, p: theme.Palette, checked: bool, small: bool) {
+fn gridRow(mut v: stringVector, d: stories.Draft, s: stories.Screen, p: theme.Palette, checked: bool, width: u64) {
+    small = width < 680
     key = "story." + text(d.id)
     scale = theme.density(s.compact)
     desktop.row(mut v, key, 6)
     if !checked { animation.hoverWithin(mut v, p.sidebar) }
     desktop.size(mut v, 0, scale.line)
     if small { desktop.size(mut v, 0, 62) }
+    if width < 370 { desktop.size(mut v, 0, 74) }
     desktop.padding(mut v, 11, 0)
     if checked { desktop.background(mut v, p.wash)
         desktop.radius(mut v, 0) }
     desktop.checkbox(mut v, "check." + text(d.id), "", checked)
     desktop.size(mut v, 24, 24)
     desktop.semantics(mut v, "AXCheckBox", "Select story " + text(d.id + 1))
+    if small {
+        desktop.row(mut v, "edit." + text(d.id), 8)
+        desktop.size(mut v, 0, desktop.grow)
+        desktop.clickable(mut v)
+        desktop.semantics(mut v, "AXButton", d.title)
+        desktop.tooltip(mut v, d.title)
+    }
     if !s.compact || small {
         desktop.canvas(mut v, key + ".cover", d.title, cover(d.id), 32)
         animation.shared(mut v, key + ".art", 180)
@@ -388,16 +455,29 @@ fn gridRow(mut v: stringVector, d: stories.Draft, s: stories.Screen, p: theme.Pa
     }
     if small {
         desktop.column(mut v, key + ".details", 0, 0)
-    }
-    kit.action(mut v, "edit." + text(d.id), d.title, "", kit.Style.Plain, p)
-    desktop.style(mut v, "text", "left")
-    desktop.tooltip(mut v, d.title)
-    desktop.font(mut v, scale.body, "medium")
-    if small {
-        desktop.size(mut v, 0, 24)
-        desktop.style(mut v, "flush", "1")
-        kit.type(mut v, key + ".byline", stories.name(d.author) + "  ·  " + stories.label(d.status), 12, "normal", p.muted)
+        title = d.title
+        kit.type(mut v, key + ".title", title, scale.body, "medium", p.ink)
+        if width < 370 && title.len > 24 {
+            desktop.wrap(mut v, 2)
+            desktop.size(mut v, 0, 38)
+        }
+        desktop.row(mut v, key + ".byline", 6)
+        kit.type(mut v, key + ".writer", stories.name(d.author), 12, "normal", p.muted)
+        desktop.size(mut v, 78, 20)
+        stateInk = theme.status(p, d.status == 1, false)
+        if d.status == 2 { stateInk = p.muted }
+        desktop.spacer(mut v, key + ".dot", 5, 5)
+        desktop.radius(mut v, 3)
+        desktop.background(mut v, stateInk)
+        kit.type(mut v, key + ".status", stories.label(d.status), 12, "medium", stateInk)
         desktop.end(mut v)
+        desktop.end(mut v)
+        desktop.end(mut v)
+    } else {
+        kit.action(mut v, "edit." + text(d.id), d.title, "", kit.Style.Plain, p)
+        desktop.style(mut v, "text", "left")
+        desktop.tooltip(mut v, d.title)
+        desktop.font(mut v, scale.body, "medium")
     }
     for j in 1..4 {
         col = j
@@ -435,9 +515,10 @@ fn header(mut v: stringVector, q: table.Query, s: stories.Screen, p: theme.Palet
     desktop.end(mut v)
 }
 
-fn library(mut v: stringVector, s: stories.Screen, q: table.Query, selection: table.Selection, rows: stringVector, ids: vector, marks: dict, p: theme.Palette, small: bool) {
+fn library(mut v: stringVector, s: stories.Screen, q: table.Query, selection: table.Selection, rows: stringVector, ids: vector, marks: dict, p: theme.Palette, width: u64) {
+    small = width < 680
     bounds = table.page(q, ids.len)
-    toolbar(mut v, q, s, p, table.count(selection, ids.len), small)
+    toolbar(mut v, q, s, p, table.count(selection, ids.len), ids.len, small)
     selected = 0
     for i in bounds.start..bounds.stop {
         if table.selected(selection, marks, text(ids[i])) { selected = selected + 1 }
@@ -448,6 +529,7 @@ fn library(mut v: stringVector, s: stories.Screen, q: table.Query, selection: ta
         scale = theme.density(s.compact)
         line = scale.line + 1
         if small { line = 63 }
+        if width < 370 { line = 75 }
         desktop.bounds(mut v, 0, desktop.grow, 0, 40 + (bounds.stop - bounds.start) * line)
     }
     desktop.border(mut v, p.rule)
@@ -458,14 +540,18 @@ fn library(mut v: stringVector, s: stories.Screen, q: table.Query, selection: ta
     desktop.scroll(mut v, "bodyList", 0, desktop.grow)
     if ids.len == 0 {
         if q.search == "" && q.filter == 0 {
-            notice.empty(mut v, "empty", "archivebox", "No stories here", "There are no stories in this collection.", "", p)
+            if s.section == 1 {
+                notice.empty(mut v, "empty", "archivebox", "Archive is empty", "Archived stories will appear here.", "View stories", p)
+            } else {
+                notice.empty(mut v, "empty", "doc.text", "No stories yet", "Start with a new draft.", "New story", p)
+            }
         } else {
             notice.empty(mut v, "empty", "magnifyingglass", "No matching stories", "Try a different title, author or topic.", "Clear filters", p)
         }
     }
     for i in bounds.start..bounds.stop {
         id = ids[i]
-        gridRow(mut v, stories.read(rows, id), s, p, table.selected(selection, marks, text(id)), small)
+        gridRow(mut v, stories.read(rows, id), s, p, table.selected(selection, marks, text(id)), width)
     }
     desktop.end(mut v)
     desktop.end(mut v)
@@ -481,10 +567,38 @@ fn buttons(mut v: stringVector, label: string, disabled: bool, p: theme.Palette)
     desktop.end(mut v)
 }
 
-fn dialog(mut v: stringVector, s: stories.Screen, d: stories.Draft, p: theme.Palette, total: u64, selected: u64) {
+// Reserve lines by word and available width. Count UTF-8 scalar starts
+// so accents and emoji never cost a whole line just for their byte count.
+fn headlineLines(title: string, width: u64) -> u64 {
+    lines = 1
+    used = 0
+    word = 0
+    for c in title {
+        if c == 32 {
+            used = used + word + 6
+            word = 0
+            continue
+        }
+        if c < 128 {
+            advance = 12
+            if c == 'i' || c == 'l' || c == 't' || c == 'f' || c == 'r' || c == '.' { advance = 8 }
+            if c == 'w' || c == 'm' || c == 'M' || c == 'W' { advance = 19 }
+            word = word + advance
+        } else if c >= 224 { word = word + 22 }
+        else if c >= 192 { word = word + 13 }
+        if used + word > width {
+            lines = lines + 1
+            used = 0
+            if word > width { word = 22 }
+        }
+    }
+    return lines
+}
+
+fn dialog(mut v: stringVector, s: stories.Screen, d: stories.Draft, p: theme.Palette, rows: stringVector, selected: u64, width: u64) {
     if s.panel == stories.Panel.Edit {
         title = "Edit story"
-        if d.id == total { title = "New story" }
+        if d.id == rows.len / stories.fields { title = "New story" }
         controls.drawer(mut v, "dialog", title, controls.Edge.Right, 462, controls.Dismiss.Any, p)
         desktop.segments(mut v, "mode", "Write\nPreview", d.highlight)
         desktop.style(mut v, "label", "Editor mode")
@@ -514,7 +628,13 @@ fn dialog(mut v: stringVector, s: stories.Screen, d: stories.Draft, p: theme.Pal
             desktop.column(mut v, "copy.group", 6, 0)
             desktop.row(mut v, "copy.head", 0)
             kit.type(mut v, "copy.label", "Story text", 13, "medium", p.ink)
+            if stories.unsaved(rows, d) {
+                kit.type(mut v, "dirty", "Unsaved", 12, "medium", theme.status(p, true, false))
+                desktop.style(mut v, "text", "right")
+                desktop.size(mut v, 64, 20)
+            }
             kit.type(mut v, "word.count", stories.words(d.body), 12, "digits", p.muted)
+            desktop.size(mut v, 88, 20)
             desktop.style(mut v, "text", "right")
             desktop.end(mut v)
             desktop.column(mut v, "body.border", 0, 2)
@@ -531,12 +651,13 @@ fn dialog(mut v: stringVector, s: stories.Screen, d: stories.Draft, p: theme.Pal
             desktop.radius(mut v, 9)
             name = d.title
             if error != "" { name = "Untitled story" }
-            kit.type(mut v, "preview.heading", name, 22, "bold", p.ink)
-            desktop.wrap(mut v, 3)
-            h = 30
-            if name.len > 31 { h = 57 }
-            if name.len > 60 { h = 84 }
-            desktop.size(mut v, 0, h)
+            available = 422
+            if width < 462 { available = width - 40 }
+            lines = headlineLines(name, available)
+            kit.type(mut v, "preview.heading", name, 21, "bold", p.ink)
+            desktop.wrap(mut v, 0)
+            desktop.tooltip(mut v, name)
+            desktop.size(mut v, 0, lines * 29)
             kit.type(mut v, "preview.byline", stories.name(d.author) + "   ·   " + stories.category(d.topic), 14, "medium", p.active)
             kit.rule(mut v, "preview.rule", p.rule, false)
             copy = d.body
@@ -547,11 +668,24 @@ fn dialog(mut v: stringVector, s: stories.Screen, d: stories.Draft, p: theme.Pal
             desktop.end(mut v)
         }
         buttons(mut v, "Save story", error != "", p)
+    } else if s.panel == stories.Panel.Discard {
+        kit.overlay(mut v, "dialog", "Discard changes?", 404, false, p)
+        message = "Your edits to this story will be lost."
+        if d.id == rows.len / stories.fields { message = "This draft has not been saved." }
+        kit.type(mut v, "dialog.message", message, 14, "normal", p.muted)
+        if width < 390 { desktop.column(mut v, "dialog.actions", 8, 0) }
+        else { desktop.row(mut v, "dialog.actions", 8) }
+        kit.action(mut v, "keep", "Keep editing", "", kit.Style.Outline, p)
+        desktop.shortcut(mut v, "return")
+        kit.action(mut v, "discard", "Discard changes", "", kit.Style.Danger, p)
+        desktop.end(mut v)
     } else if s.panel == stories.Panel.Archive {
         label = "Archive"
         if s.section == 1 { label = "Restore" }
-        kit.overlay(mut v, "dialog", label + " selected stories?", 398, false, p)
-        kit.type(mut v, "dialog.message", text(selected) + " selected across all pages.", 14, "normal", p.muted)
+        amount = text(selected) + " stories"
+        if selected == 1 { amount = "1 story" }
+        kit.overlay(mut v, "dialog", label + " " + amount + "?", 398, false, p)
+        kit.type(mut v, "dialog.message", "You can undo this after confirming.", 14, "normal", p.muted)
         buttons(mut v, label, false, p)
     } else if s.panel == stories.Panel.Columns {
         kit.overlay(mut v, "dialog", "Table columns", 352, false, p)
@@ -609,16 +743,17 @@ fn draw(mut v: stringVector, s: stories.Screen, d: stories.Draft, q: table.Query
     gap = 20
     pad = 30
     if !narrow {
-        rail(mut v, s, p, saved, q)
+        rail(mut v, s, p, saved, q, rows)
         kit.rule(mut v, "seam", p.rule, true)
     } else {
         gap = 14
         pad = 16
     }
+    if width < 370 { pad = 10 }
     desktop.column(mut v, "main", gap, pad)
     desktop.size(mut v, 0, desktop.grow)
-    heading(mut v, s, p, narrow, saved)
-    if s.section == 2 { overview(mut v, rows, p, small) }
+    heading(mut v, s, p, width, saved)
+    if s.section == 2 { overview(mut v, rows, p, width) }
     else {
         visible = s
         if width < 1100 { visible.mask = s.mask & 11 }
@@ -627,22 +762,29 @@ fn draw(mut v: stringVector, s: stories.Screen, d: stories.Draft, q: table.Query
             visible.mask = 0
             visible.compact = false
         }
-        library(mut v, visible, q, selection, rows, ids, marks, p, small)
+        library(mut v, visible, q, selection, rows, ids, marks, p, width)
+    }
+    showNotice = s.notice != "" && s.panel == stories.Panel.None
+    action = ""
+    if s.restore { action = "Undo" }
+    if small && showNotice {
+        desktop.stack(mut v, "notice.space")
+        desktop.size(mut v, 0, 50)
+        kit.toast(mut v, "notice", s.notice, action, p)
+        desktop.end(mut v)
     }
     desktop.end(mut v)
     desktop.end(mut v)
-    if s.notice != "" && s.panel == stories.Panel.None {
+    if !small && showNotice {
         desktop.stack(mut v, "notice.space")
         desktop.size(mut v, 0, 74)
         desktop.align(mut v, desktop.Align.Center, desktop.Align.End)
         desktop.padding(mut v, 10, 12)
-        action = ""
-        if s.restore { action = "Undo" }
         kit.toast(mut v, "notice", s.notice, action, p)
         desktop.end(mut v)
     }
     if s.panel != stories.Panel.None {
-        dialog(mut v, s, d, p, rows.len / stories.fields, table.count(selection, ids.len))
+        dialog(mut v, s, d, p, rows, table.count(selection, ids.len), width)
     }
     desktop.end(mut v)
 }

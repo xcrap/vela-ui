@@ -60,10 +60,23 @@ with subprocess.Popen(command_line,
         assert window.nodes['edit.19'].text() == "Vela 🌊"
         window.nodes['edit.19'].click()
         assert window.nodes['body'].toPlainText() == 'Studio notes'
+        QTest.keyClicks(window.nodes['body'], 'More')
+        edited = window.nodes['body'].toPlainText()
         window.nodes['cancel'].click()
-        window.resize(390, 844)
+        assert 'discard' in window.nodes
+        window.nodes['keep'].click()
+        assert window.nodes['body'].toPlainText() == edited
+        window.nodes['cancel'].click()
+        window.nodes['discard'].click()
+        window.nodes['edit.19'].click()
+        assert window.nodes['body'].toPlainText() == 'Studio notes'
+        window.nodes['cancel'].click()
+        window.resize(320, 680)
         QTest.qWait(120)
         assert 'navigation' in window.nodes and 'rail' not in window.nodes
+        assert window.width() == 320
+        window.nodes['edit.19'].click()
+        assert window.nodes['body'].toPlainText() == 'Studio notes'
         window.close()
         print(app.platformName(), "Qt workflows passed")
     finally:

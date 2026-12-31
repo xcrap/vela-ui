@@ -311,8 +311,19 @@ static NSNumber *sampleContrast(NSBitmapImageRep *image, NSView *root, NSRect ar
                 NSColor *ink = button ? [(VUIButton *)view ink] : [(NSTextField *)view textColor];
                 item[@"ink"] = rgb(ink);
                 NSString *text = button ? [(NSButton *)view title] : [(NSTextField *)view stringValue];
-                if (![view isKindOfClass:NSSecureTextField.class] && ![self.styles[key][@"text"] isEqual:@"hidden"] && font)
-                    item[@"textWidth"] = @(ceil([text sizeWithAttributes:@{NSFontAttributeName:font}].width));
+                if (![view isKindOfClass:NSSecureTextField.class] && ![self.styles[key][@"text"] isEqual:@"hidden"] && font) {
+                    if (!button && self.styles[key][@"lines"]) {
+                        // Measure the full paragraph at its actual width. A
+                        // single-line measurement misses vertical clipping.
+                        NSSize constraint = NSMakeSize(MAX(1, NSWidth(view.bounds) - 4), CGFLOAT_MAX);
+                        NSRect box = [[(NSTextField *)view attributedStringValue] boundingRectWithSize:constraint
+                            options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingUsesFontLeading];
+                        item[@"textWidth"] = @(ceil(NSWidth(box)));
+                        item[@"textHeight"] = @(ceil(NSHeight(box)));
+                    } else {
+                        item[@"textWidth"] = @(ceil([text sizeWithAttributes:@{NSFontAttributeName:font}].width));
+                    }
+                }
             }
             item[@"fill"] = rgb(VUIColor(self.patches[key][4]));
         }];

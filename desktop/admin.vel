@@ -47,7 +47,7 @@ fn intents(mut bindings: dict) {
 
 fn main() {
     window.open("Vela Admin", 1160, 718)?
-    window.uiService("minimum", "350", "548")?
+    window.uiService("minimum", "320", "548")?
     window.bind("f", "find")?
     window.bind("k", "commands")?
     window.bind("n", "new")?
@@ -132,7 +132,20 @@ fn main() {
             if e.number == 7 { intent = messages.App.SaveView }
             if e.number == 8 { key = "saved" }
         }
-        if key == "empty.action" || key == "filters.clear" {
+        if key == "empty.action" && q.search == "" && q.filter == 0 {
+            if s.section == 1 { key = "stories" }
+            else {
+                key = "new"
+                intent = messages.App.New
+            }
+        }
+        if key == "keep" || (intent == messages.App.Cancel && s.panel == stories.Panel.Discard) {
+            s.panel = stories.Panel.Edit
+            if d.highlight == 0 { window.focus("title") }
+            else { window.focus("cancel") }
+        } else if key == "discard" && s.panel == stories.Panel.Discard {
+            s.panel = stories.Panel.None
+        } else if key == "filters.clear" || key == "empty.action" {
             q.search = ""
             q.filter = 0
             q.page = 0
@@ -140,7 +153,11 @@ fn main() {
         } else if key == "body" { d.body = e.value }
         else if key == "mode" { d.highlight = e.number }
         else if intent == messages.App.Cancel {
-            s.panel = stories.Panel.None
+            if s.panel == stories.Panel.Edit && stories.unsaved(rows, d) {
+                s.panel = stories.Panel.Discard
+                window.focus("keep")
+                window.announce("Discard unsaved changes?")?
+            } else { s.panel = stories.Panel.None }
         } else if intent == messages.App.New || intent == messages.App.Commands || intent == messages.App.SaveView {
             d = stories.newDraft(rows.len / stories.fields)
             s.panel = stories.Panel.Edit

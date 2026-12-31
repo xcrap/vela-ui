@@ -16,7 +16,7 @@ const authors = "Clara Silva\nTomás Costa\nRita Lopes\nJoão Melo"
 const topics = "Travel\nCulture\nNature\nFood"
 const states = "Published\nIn review\nDraft"
 
-enum Panel { None, Edit, Archive, Columns, Commands, SaveView, Settings }
+enum Panel { None, Edit, Archive, Columns, Commands, SaveView, Settings, Discard }
 struct Screen {
     section: u64
     panel: Panel
@@ -144,6 +144,14 @@ fn seed(mut rows: stringVector) {
 fn read(rows: stringVector, id: u64) -> Draft {
     a = id * fields
     return Draft(id, rows[a], desktop.number(rows[a + author]), desktop.number(rows[a + topic]), desktop.number(rows[a + status]), false, rows[a + body], 0)
+}
+// Compare the saved fields only. Visiting Preview or reverting an edit
+// should never ask the writer to discard a change.
+fn unsaved(rows: stringVector, d: Draft) -> bool {
+    original = newDraft(d.id)
+    if d.id < rows.len / fields { original = read(rows, d.id) }
+    return d.title != original.title || d.body != original.body || d.status != original.status ||
+        d.author != original.author || d.topic != original.topic
 }
 fn apply(mut rows: stringVector, d: Draft) -> Result {
     if kit.required(d.title) != "" || d.id > rows.len / fields || d.author > 3 || d.topic > 3 || d.status > 2 {

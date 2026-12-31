@@ -269,7 +269,20 @@ function update(el,n) {
           at+=Number(length)
           el.append(span)
         }
-      } else if(['type','label','caption','title'].includes(kind))el.textContent=title
+      } else if(['type','label','caption','title'].includes(kind)){
+        // A bare flex text node clips both ends of tall paragraphs and
+        // cannot show a tail ellipsis for a single-line title.
+        const first=el.firstElementChild
+        const span=first?.hasAttribute('data-caption')?first:document.createElement('span')
+        span.textContent=title
+        span.style.cssText='min-width:0;overflow:hidden;text-overflow:ellipsis'
+        if(s.lines){
+          span.style.overflowWrap='anywhere'
+          span.style.alignSelf='safe center'
+          if(+s.lines>0)Object.assign(span.style,{display:'-webkit-box',webkitBoxOrient:'vertical',webkitLineClamp:s.lines})
+        }
+        if(!span.parentElement){span.dataset.caption='';el.style.display='';el.replaceChildren(span)}
+      }
       break
   }
 }

@@ -33,6 +33,8 @@ def audit(tree, pixels=False):
             report('canvas', node['dropped'])
         if node.get('textWidth',0) > w and role in ('label','type','caption','title','action'):
             report('text-overflow', node['textWidth']-w)
+        if node.get('textHeight',0) > h:
+            report('text-overflow', node['textHeight']-h)
         if 0 < node.get('font',14) < 11:
             report('tiny-text', node['font'])
         if role in ('button','primary','action','checkbox','field','choice','radio','menu','search'):
