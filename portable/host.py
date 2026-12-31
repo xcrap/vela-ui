@@ -50,6 +50,11 @@ class Session:
         self.advance()
 
     def reply(self, data):
+        if self.fifo is None:
+            payload = str(data).encode('utf-8')
+            self.process.stdin.write(len(payload).to_bytes(4,'little') + payload)
+            self.process.stdin.flush()
+            return
         with self.fifo.open('wb') as pipe:
             pipe.write(str(data).encode('utf-8'))
 

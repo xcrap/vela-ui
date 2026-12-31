@@ -42,8 +42,7 @@ typedef NS_ENUM(NSUInteger, VUIAction) {
 @property uint64_t testClock;
 @property NSUInteger changedRoles, createdViews, frameUpdates;
 @property NSInteger motionPolicy, quitPolicy;
-@property NSSize sampleSize;
-@property NSMutableArray *samples;
+@property BOOL testLive;
 @property id displayLink;
 @property NSString *frameKey;
 @property NSPopover *popover;
@@ -141,3 +140,5 @@ BOOL VUIBindTexture(NSString *key, id<MTLTexture> texture);
 vx_result VUIResource(NSString *op, NSString *key, NSString *value);
 vx_result VUITextOperation(NSString *op, NSString *key, NSString *value);
 NSFont *VUIFont(CGFloat size, NSString *face);
+
+BOOL VUIReflow(VUIHost *target);

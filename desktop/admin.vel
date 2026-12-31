@@ -10,7 +10,7 @@ import controls
 
 fn initial() -> table.Query { return table.Query("", 0, 4, false, 0, 8) }
 
-fn preferences(s: stories.Screen, name: string, saved: table.Query) -> Result {
+fn preferences(s: stories.Screen, name: string, saved: table.Query, pageSize: u64) -> Result {
     entries = stringVector()
     push(mut entries, desktop.bit(s.dark))
     push(mut entries, desktop.bit(s.compact))
@@ -21,6 +21,7 @@ fn preferences(s: stories.Screen, name: string, saved: table.Query) -> Result {
     push(mut entries, text(saved.filter))
     push(mut entries, text(saved.column))
     push(mut entries, desktop.bit(saved.descending))
+    push(mut entries, text(pageSize))
     return window.save("studio.prefs", stories.pack(entries))
 }
 
@@ -64,7 +65,12 @@ fn main() {
     s = stories.screen()
     saved = initial()
     savedName = ""
-    if prefs.len == 9 {
+    pageSize = 8
+    if prefs.len == 10 {
+        rowsPerPage = desktop.number(prefs[9])
+        if rowsPerPage == 12 || rowsPerPage == 24 || rowsPerPage == 48 { pageSize = rowsPerPage }
+    }
+    if prefs.len == 9 || prefs.len == 10 {
         s.dark = prefs[0] == "1"
         s.compact = prefs[1] == "1"
         s.mask = desktop.number(prefs[2]) | 1
@@ -88,6 +94,7 @@ fn main() {
     while true {
         if s.dark { window.theme(desktop.Theme.Dark) }
         else { window.theme(desktop.Theme.Light) }
+        q.size = pageSize
         stories.find(rows, q, s.section == 1, mut ids)
         bounds = table.page(q, ids.len)
         q.page = bounds.index
@@ -125,8 +132,10 @@ fn main() {
             if e.number == 7 { intent = messages.App.SaveView }
             if e.number == 8 { key = "saved" }
         }
-        if key == "empty.action" {
-            q = initial()
+        if key == "empty.action" || key == "filters.clear" {
+            q.search = ""
+            q.filter = 0
+            q.page = 0
             reset = true
         } else if key == "body" { d.body = e.value }
         else if key == "mode" { d.highlight = e.number }
@@ -205,6 +214,13 @@ fn main() {
             s.notice = "Change undone"
             typed.after(mut bindings, typed.Command("timeout", 3000, messages.App.ClearNotice), window.after)
             reset = true
+        } else if key == "page.size" {
+            pageSize = 8
+            if e.number == 1 { pageSize = 12 }
+            if e.number == 2 { pageSize = 24 }
+            if e.number == 3 { pageSize = 48 }
+            q.page = bounds.start / pageSize
+            store = true
         } else if key == "page.back" && bounds.index > 0 { q.page = bounds.index - 1 }
         else if key == "page.next" && bounds.stop < ids.len { q.page = bounds.index + 1 }
         else if key == "filter" || key == "search" {
@@ -227,6 +243,10 @@ fn main() {
                     break
                 }
             }
+        } else if intent == messages.App.Search && s.section != 2 {
+            s.panel = stories.Panel.None
+            window.focus("search")
+            reset = true
         } else if key == "stories" || key == "overview" || intent == messages.App.Overview || key == "archive" || intent == messages.App.Archive || key == "review" || key == "drafts" || key == "saved" || intent == messages.App.Search || contains(key, "stats.") || contains(key, "author.") {
             s.panel = stories.Panel.None
             s.section = 0
@@ -259,10 +279,10 @@ fn main() {
             }
         }
         if reset { selection = table.reset(selection, false) }
-        if s.section != 2 && (key == "page.back" || key == "page.next" || key == "search" || key == "filter" || contains(key, "sort.")) {
+        if s.section != 2 && (key == "filters.clear" || key == "empty.action" || key == "page.size" || key == "page.back" || key == "page.next" || key == "search" || key == "filter" || contains(key, "sort.")) {
             window.scrollTo("bodyList", 0)?
         }
         if changed { window.save("studio.catalog.v2", stories.pack(rows))? }
-        if store { preferences(s, savedName, saved)? }
+        if store { preferences(s, savedName, saved, pageSize)? }
     }
 }

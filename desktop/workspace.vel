@@ -81,7 +81,7 @@ fn cover(i: u64) -> string {
         desktop.polygon(sky, "250 793 850 768 578 884 850 1000 124 1000 465 893")
 }
 
-fn rail(mut v: stringVector, s: stories.Screen, p: theme.Palette, saved: string) {
+fn rail(mut v: stringVector, s: stories.Screen, p: theme.Palette, saved: string, q: table.Query) {
     desktop.column(mut v, "rail", 5, 16)
     desktop.size(mut v, 210, desktop.grow)
     desktop.background(mut v, p.sidebar)
@@ -95,13 +95,15 @@ fn rail(mut v: stringVector, s: stories.Screen, p: theme.Palette, saved: string)
     desktop.end(mut v)
     desktop.spacer(mut v, "brand.gap", 0, 16)
     kit.type(mut v, "workspace", "   WORKSPACE", 11, "medium", p.muted)
+    review = s.section == 0 && q.filter == 2 && q.search == ""
+    drafts = s.section == 0 && q.filter == 3 && q.search == ""
     kit.nav(mut v, "overview", "Overview", "square.grid.2x2", s.section == 2, p)
-    kit.nav(mut v, "stories", "Stories", "doc.text", s.section == 0, p)
+    kit.nav(mut v, "stories", "Stories", "doc.text", s.section == 0 && !review && !drafts, p)
     kit.nav(mut v, "archive", "Archive", "archivebox", s.section == 1, p)
     desktop.spacer(mut v, "views.gap", 0, 20)
     kit.type(mut v, "views.title", "   SAVED VIEWS", 11, "medium", p.muted)
-    kit.nav(mut v, "review", "Needs review", "clock", false, p)
-    kit.nav(mut v, "drafts", "Drafts", "pencil", false, p)
+    kit.nav(mut v, "review", "Needs review", "clock", review, p)
+    kit.nav(mut v, "drafts", "Drafts", "pencil", drafts, p)
     if saved != "" { kit.nav(mut v, "saved", saved, "bookmark.fill", false, p) }
     kit.nav(mut v, "saveView", "Save current view", "plus", false, p)
     desktop.disabled(mut v, s.section != 0)
@@ -282,8 +284,24 @@ fn toolbar(mut v: stringVector, q: table.Query, s: stories.Screen, p: theme.Pale
         }
         kit.dropdown(mut v, "filter", "Status", "All statuses\nPublished\nIn review\nDraft", q.filter, p)
         if !small { desktop.size(mut v, 136, 36) }
+        if q.filter != 0 {
+            desktop.foreground(mut v, p.active)
+            desktop.border(mut v, p.active)
+        }
+        if q.search != "" || q.filter != 0 {
+            kit.iconButton(mut v, "filters.clear", "Clear filters", "xmark.circle", p)
+            desktop.size(mut v, 36, 36)
+            desktop.foreground(mut v, p.active)
+            desktop.background(mut v, p.wash)
+            desktop.shortcut(mut v, "escape")
+        }
         if small {
-            kit.action(mut v, "sort.0", "Sort title", "arrow.up.arrow.down", kit.Style.Outline, p)
+            direction = "arrow.up.arrow.down"
+            if q.column == 0 {
+                direction = "arrow.up"
+                if q.descending { direction = "arrow.down" }
+            }
+            kit.action(mut v, "sort.0", "Sort title", direction, kit.Style.Outline, p)
             desktop.size(mut v, 114, 36)
         } else {
             kit.action(mut v, "columns", "Columns", "rectangle.split.3x1", kit.Style.Outline, p)
@@ -426,6 +444,12 @@ fn library(mut v: stringVector, s: stories.Screen, q: table.Query, selection: ta
     }
     desktop.column(mut v, "table", 0, 0)
     desktop.size(mut v, 0, desktop.grow)
+    if ids.len > 0 {
+        scale = theme.density(s.compact)
+        line = scale.line + 1
+        if small { line = 63 }
+        desktop.bounds(mut v, 0, desktop.grow, 0, 40 + (bounds.stop - bounds.start) * line)
+    }
     desktop.border(mut v, p.rule)
     desktop.radius(mut v, 10)
     desktop.style(mut v, "clip", "1")
@@ -445,7 +469,8 @@ fn library(mut v: stringVector, s: stories.Screen, q: table.Query, selection: ta
     }
     desktop.end(mut v)
     desktop.end(mut v)
-    table.pager(mut v, "page", bounds, ids.len, p)
+    if small { table.pager(mut v, "page", bounds, ids.len, p) }
+    else { table.pageControls(mut v, "page", bounds, ids.len, q.size, p) }
 }
 fn buttons(mut v: stringVector, label: string, disabled: bool, p: theme.Palette) {
     desktop.row(mut v, "dialog.actions", 8)
@@ -584,7 +609,7 @@ fn draw(mut v: stringVector, s: stories.Screen, d: stories.Draft, q: table.Query
     gap = 20
     pad = 30
     if !narrow {
-        rail(mut v, s, p, saved)
+        rail(mut v, s, p, saved, q)
         kit.rule(mut v, "seam", p.rule, true)
     } else {
         gap = 14

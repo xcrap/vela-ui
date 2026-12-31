@@ -32,24 +32,7 @@ vx_result VUIString(NSString *value) {
     [self send:VUIScroll key:key value:@((NSInteger)MAX(0,clip.bounds.origin.y)).stringValue];
 }
 - (void)windowDidResize:(NSNotification *)note {
-    if (self.window.inLiveResize && self.samples.count && !self.rendering) {
-        NSSize now = self.window.contentView.bounds.size;
-        CGFloat dx = (now.width-self.sampleSize.width)/64, dy = (now.height-self.sampleSize.height)/64;
-        for (NSArray *sample in self.samples) {
-            NSView *view = sample[0];
-            NSRect a = [sample[1] rectValue], b = [sample[2] rectValue];
-            NSRect next = NSMakeRect(round(a.origin.x + dx*(b.origin.x-a.origin.x)),
-                                     round(a.origin.y + dy*(b.origin.y-a.origin.y)),
-                                     MAX(0,round(a.size.width + dx*(b.size.width-a.size.width))),
-                                     MAX(0,round(a.size.height + dy*(b.size.height-a.size.height))));
-            view.frame = next;
-            if ([self.kinds[view.identifier] isEqual:@"scroll"]) {
-                NSScrollView *scroll = (NSScrollView *)view;
-                CGFloat natural = [sample[3] doubleValue];
-                [scroll.documentView setFrameSize:NSMakeSize(scroll.contentSize.width,MAX(next.size.height,natural))];
-            }
-        }
-    }
+    if ((self.window.inLiveResize || self.testLive) && VUIReflow(self)) return;
     [self send:VUIResize key:@"" value:@""];
 }
 - (BOOL)windowShouldClose:(NSWindow *)window {
@@ -109,7 +92,6 @@ vx_result vx_ext_uiCreate(const char *name, const char *title, uint64_t w, uint6
         host.metrics = [NSMutableDictionary new];
         host.resources = [NSMutableDictionary new];
         host.symbols = [NSMutableDictionary new];
-        host.samples = [NSMutableArray new];
         NSString *error = [host prepareSnapshot];
         if (error) return vx_error(error.UTF8String);
         if (first) [NSApp setActivationPolicy:host.snapshot ? NSApplicationActivationPolicyProhibited : NSApplicationActivationPolicyRegular];
@@ -175,8 +157,6 @@ void vx_ext_uiFullscreen(void) {
 void vx_ext_uiQuit(void) { @autoreleasepool { [host.window close]; host.closed = YES; } }
 void vx_ext_uiBegin(uint64_t reuse) {
     host.rendering = YES;
-    host.sampleSize = host.window.contentView.bounds.size;
-    if (!reuse) [host.samples removeAllObjects];
     host.sharedFrames = [NSMutableDictionary new];
     for (NSString *key in host.views) {
         NSString *tag = host.styles[key][@"shared"];
@@ -269,13 +249,6 @@ vx_result vx_ext_uiMount(const char *kind, const char *key, const char *parent, 
     }
 }
 
-void vx_ext_uiResizeSample(const char *key, uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint64_t content) {
-    @autoreleasepool {
-        NSView *view = host.views[@(key)];
-        if (view) [host.samples addObject:@[view,[NSValue valueWithRect:view.frame],
-                                            [NSValue valueWithRect:NSMakeRect(x,y,w,h)],@(content)]];
-    }
-}
 void vx_ext_uiPresent(void) {
   @autoreleasepool {
     host.frames++;

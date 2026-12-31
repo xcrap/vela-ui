@@ -10,14 +10,23 @@ sys.path.insert(0, str(PACKAGE/'portable'))
 import qt
 from PySide6.QtTest import QTest
 
-with subprocess.Popen([PACKAGE/'ui', 'pipe', PACKAGE/'desktop/admin.vel'],
+native = os.environ.get('VELA_WINDOWS_MODEL')
+if native:
+    from host import Session
+command_line = [native] if native else [PACKAGE/'ui', 'pipe', PACKAGE/'desktop/admin.vel']
+with subprocess.Popen(command_line,
                       stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
     try:
         app = qt.W.QApplication([])
-        window = qt.Surface(qt.Pipe(process))
+        window = qt.Surface(Session(process,None) if native else qt.Pipe(process))
         window.show()
         assert QTest.qWaitForWindowExposed(window, 5000)
         assert app.platformName() == os.environ['QT_QPA_PLATFORM']
+        if qt.gpu_api:
+            QTest.qWait(120)
+            assert window.scene.draws and len(window.scene.picture)>10
+            assert window.nodes['bodyList'].widget().scene.draws
+            assert not window.scene.grabFramebuffer().isNull()
         assert not window.nodes['columns'].icon().isNull()
         assert len({window.nodes[k].height() for k in ('columns','search','filter')}) == 1
         status = qt.G.QAccessible.queryAccessibleInterface(window.nodes['filter'])

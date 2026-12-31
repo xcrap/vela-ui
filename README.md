@@ -4,6 +4,8 @@ Write the state, event handlers, layout and drawing for an app in Vela. Run it i
 
 [![Vela Admin with story filters, author and publication columns, and page navigation](docs/admin.png)](desktop/admin.vel)
 
+[UI guides](https://xcrap.github.io/vela/docs/ui/) · [Open Vela Admin](https://xcrap.github.io/vela/ui/admin/) · [Platform support](https://xcrap.github.io/vela/docs/ui/platforms.html)
+
 ## Run the examples
 
 Start with a [full Vela workspace](https://github.com/xcrap/vela/blob/main/docs/workspace.md). The browser preview uses Python 3 and the workspace compiler. Run this from the workspace root and open the local address it prints.
@@ -14,9 +16,10 @@ cd vela
 packages/vela-ui/ui web packages/vela-ui/desktop/admin.vel
 ```
 
-On Apple Silicon macOS with Xcode Command Line Tools and Rust, use `ui run` for AppKit. The launcher selects the [legacy driver](https://github.com/xcrap/vela/blob/main/docs/bootstrap.md#legacy-compiler) for custom native linking. Each command runs until you close its windows.
+On Apple Silicon with Xcode Command Line Tools, use the standard Vela compiler. The launcher passes `--package ui` to opt into the AppKit adapter. You can also build a native executable directly.
 
 ```sh
+./vela build packages/vela-ui/desktop/admin.vel --package ui -o Admin
 packages/vela-ui/ui run packages/vela-ui/desktop/admin.vel
 packages/vela-ui/ui run packages/vela-ui/desktop/catalog.vel
 packages/vela-ui/ui run packages/vela-ui/desktop/widgets.vel
@@ -32,6 +35,7 @@ packages/vela-ui/ui run packages/vela-ui/desktop/list.vel
 | --- | --- |
 | [Vela Admin](desktop/admin.vel) | Edit stories, sort columns, save a filter and undo a bulk archive. |
 | [Control catalog](desktop/catalog.vel) | Drive the menu with arrow keys, move both range thumbs and check an inline symbol and shaped text. |
+| [Terminal](desktop/vt.vel) | Replay a VT grid or explicitly connect a local PTY or remote WebSocket. |
 | [Transcript](desktop/console.vel) | Render a recorded ANSI stream without launching a shell. |
 | [WebAssembly](desktop/webcounter.vel) | Export the [counter model](desktop/countmodel.vel) and run it offline after the first page load. |
 | [Components](desktop/widgets.vel) | Try a stepped slider, edit a shared document and drag over a canvas. |
@@ -45,9 +49,11 @@ packages/vela-ui/ui run packages/vela-ui/desktop/list.vel
 
 ### Try Vela Admin
 
+[Run the example in a browser](https://xcrap.github.io/vela/ui/admin/) or follow the [walkthrough](https://xcrap.github.io/vela/docs/ui/admin.html). The same event loop runs in the standalone WebAssembly export and the native Windows build. The [packaging guide](docs/desktop.md#portable-hosts) covers both commands.
+
 Open **Overview** and pick a story from **Needs review**. Read the article under **Preview**, switch to **Write** and change the publication status. Saving removes a published story from the review queue. Choose **New story** (⌘N) to write a draft. The editor keeps a live word count and saves the title, author, topic, status and body.
 
-Use the Stories view to manage the collection. Search with ⌘F or choose a status. Click a heading to sort. **Save current view** remembers one named search, status and sort order. **Columns** controls visibility and the order of Topic and Author. Open **Commands** (⌘K) and type part of a command, move with ↑ or ↓ and press Return. **Settings** switches appearance and row density.
+Use the Stories view to manage the collection. Search with ⌘F or choose a status. Click a heading to sort. Escape clears filters and preserves the sort. Choose a page size in the footer. **Save current view** remembers one named search, status and sort order. **Columns** controls visibility and the order of Topic and Author. Open **Commands** (⌘K) and type part of a command, move with ↑ or ↓ and press Return. **Settings** switches appearance and row density.
 
 Check a row, choose **Select all matches**, then uncheck one on another page. Archive the selection and choose **Undo**. The app keeps selection by story ID across pages. Resize the window to see the navigation collapse and bylines move under story titles.
 

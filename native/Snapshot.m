@@ -85,7 +85,17 @@
         NSSize size = NSMakeSize([step[@"width"] integerValue], [step[@"height"] integerValue]);
         if (size.width < self.window.contentMinSize.width || size.height < self.window.contentMinSize.height ||
             size.width > 4096 || size.height > 4096) return @"invalid replay viewport";
+        NSUInteger before = self.frames;
+        self.testLive = [step[@"live"] boolValue];
         [self.window setContentSize:size];
+        if (self.testLive) {
+            // Ordered-out windows can defer the notification.
+            if (self.frames == before) [self windowDidResize:[NSNotification notificationWithName:NSWindowDidResizeNotification object:self.window]];
+            self.testLive = NO;
+            if (self.frames == before || (step[@"expect"] && !self.views[step[@"expect"]]))
+                return @"live resize did not present the expected control";
+            return [self stepSnapshot];
+        }
         [self send:VUIResize key:@"" value:@""];
         return nil;
     }

@@ -1,0 +1,42 @@
+import desktop
+import terminal
+import window
+
+// Start in recording mode. Connections and child processes are opt-in.
+fn main() {
+    window.open("Terminal", 700, 500)?
+    output = ""
+    mode = arg(1)
+    live = mode == "--remote" || mode == "--local"
+    if mode == "--remote" { terminal.connect("vt", arg(2))? }
+    else if mode == "--local" { terminal.start("vt", arg(2))? }
+    else { output = terminal.screen("vt", "")? }
+    draft = ""
+    window.focus("vt.input")
+    while true {
+        v = stringVector()
+        desktop.column(mut v, "root", 10, 12)
+        terminal.pane(mut v, "vt", output, draft, desktop.grow)
+        desktop.label(mut v, "media", "Images " + terminal.images("vt")?)
+        desktop.end(mut v)
+        e = window.next(v)?
+        if e.action == desktop.Action.Close { break }
+        if e.action == desktop.Action.Resize {
+            w = window.width()
+            h = window.height()
+            if w > 96 && h > 180 { output = terminal.resize("vt", (w-60)/8, (h-140)/16)? }
+        } else if e.action == desktop.Action.Wake && e.key == "vt" {
+            output = e.value
+        } else if e.key == "vt.input" {
+            draft = e.value
+            if e.action == desktop.Action.Submit {
+                if live {
+                    terminal.inputText("vt", draft)?
+                    terminal.keyPress("vt", "enter")?
+                } else { output = terminal.screen("vt", draft)? }
+                draft = ""
+            }
+        }
+    }
+    // The host releases the session with its window.
+}

@@ -1,4 +1,4 @@
-"""Optional native Qt host. The Vela event loop can run locally or in WSL."""
+"""Optional native Qt host. Drive a local Vela model through its framed event stream."""
 import json
 import os
 import subprocess
@@ -39,7 +39,6 @@ def color(raw, fallback='transparent'):
 
 
 def draw(painter, size, picture):
-    painter.setRenderHint(G.QPainter.Antialiasing)
     painter.scale(size.width()/1000, size.height()/1000)
     pen = G.QPen()
     pen.setCosmetic(True)
@@ -115,39 +114,18 @@ class Canvas(W.QWidget):
     picture = ''
     def paintEvent(self, event):
         with G.QPainter(self) as painter:
+            painter.setRenderHint(G.QPainter.Antialiasing)
             draw(painter, self.size(), self.picture)
 
 
 # Keep the ordinary widget backend for headless hosts and older Qt versions.
-# Only the final composition uses QRhi. The shared path rasterizer stays on CPU.
-if os.environ.get('VELA_QT_GPU'):
-    class TextureCanvas(W.QRhiWidget):
-        picture = ''
-        def __init__(self,parent):
-            super().__init__(parent)
-            self.setApi(self.Api[os.environ['VELA_QT_GPU']])
-            self.previous = None
-            self.renderFailed.connect(lambda: print('Qt GPU unavailable', file=sys.stderr))
+gpu_api = os.environ.get('VELA_QT_GPU')
+if gpu_api:
+    from gpu import GpuCanvas, frame
 
-        def initialize(self, command):
-            self.previous = None
-
-        def render(self, command):
-            target = self.colorTexture()
-            size = target.pixelSize()
-            key = self.picture,size
-            if self.previous == key:
-                return
-            image = G.QImage(size,G.QImage.Format_RGBA8888_Premultiplied)
-            image.fill(C.Qt.transparent)
-            with G.QPainter(image) as painter:
-                draw(painter,size,self.picture)
-            batch = self.rhi().nextResourceUpdateBatch()
-            batch.uploadTexture(target, image)
-            command.resourceUpdate(batch)
-            self.previous = key
-
-    Canvas = TextureCanvas
+    class Canvas(GpuCanvas):
+        def __init__(self, parent):
+            super().__init__(parent, os.environ['VELA_QT_GPU'], draw)
 
 
 class Surface(W.QWidget):
@@ -236,7 +214,7 @@ class Surface(W.QWidget):
             if node['value'] == 'virtual':
                 widget.verticalScrollBar().valueChanged.connect(lambda x: self.send(6, key, x))
         elif kind == 'canvas':
-            widget = Canvas(parent)
+            widget = W.QFrame(parent) if gpu_api else Canvas(parent)
         else:
             widget = W.QFrame(parent)
         widget.setObjectName('node')
@@ -311,6 +289,9 @@ class Surface(W.QWidget):
         hover = color(s.get('hover',''), '#20809090')
         if bg != 'transparent' and G.QColor(hover).alpha() < 255:
             hover = G.QColor(bg).lighter(115).name()
+        if gpu_api:
+            widget.decoration = (bg,edge,corner,value if kind == 'canvas' else '')
+            bg = edge = 'transparent'
         widget.setStyleSheet(f'#node{{color:{ink};background-color:{bg};border:1px solid {edge};'
                              f'border-radius:{corner}px;font-size:{font}px;font-weight:{weight};{align}}}'
                              f'QPushButton#node:hover{{background:{hover};}}'
@@ -386,6 +367,8 @@ class Surface(W.QWidget):
                     timer.start(int(value) if op == 'after' else max(4,1000//max(1,int(value))))
             elif op == 'fullscreen':
                 self.showNormal() if self.isFullScreen() else self.showFullScreen()
+        if gpu_api:
+            frame(self,state['nodes'],gpu_api,draw)
         self.painting = False
 
     def shortcut(self, chord, callback):

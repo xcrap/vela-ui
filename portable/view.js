@@ -12,14 +12,23 @@ lens.setAttribute('stroke','#7a8996')
 const searchImage='url("data:image/svg+xml,'+encodeURIComponent(lens.outerHTML)+'")'
 let local, state, modal, returnFocus, queue = Promise.resolve()
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+// Reconcile focused inputs once their last edit has reached Vela. An
+// older reply must never roll back newer typing or an IME preedit.
+const edits=new Map()
 function send(action, key='', value='') {
+  const edit=action===1 ? Symbol() : null
+  if(edit)edits.set(key,edit)
+  function apply(next){
+    if(edit&&edits.get(key)===edit)edits.delete(key)
+    render(next)
+  }
   queue = queue.then(async () => {
     const body = JSON.stringify({version:state.version, action,key,value:String(value),
       width:innerWidth,height:innerHeight,reduced:reduced()})
-    if(local){render(local.event(JSON.parse(body)));return}
+    if(local){apply(local.event(JSON.parse(body)));return}
     const r = await fetch('state',{method:'POST',headers:{'Content-Type':'application/json'},body})
     if (!r.ok && r.status !== 409) throw Error(await r.text())
-    render(await r.json())
+    apply(await r.json())
   }).catch(error => { news.textContent = error.message; console.error(error) })
 }
 function draw(el,n) {
@@ -119,7 +128,7 @@ function create(n) {
     el.oninput=e=>{if(!e.isComposing&&!el.composing) changed(el,key)}
     el.onkeydown=e=>{
       if(!e.isComposing&&e.key==='Enter'&&tag==='input'){
-        e.stopPropagation();send(2,key,el.value)
+        e.preventDefault();e.stopPropagation();send(2,key,el.value)
       }
     }
   }
@@ -223,7 +232,7 @@ function update(el,n) {
       }
       el.dataset.limit=s.limit||''
       el.placeholder=title
-      if(!el.composing&&kind!=='password'&&el.value!==value&&document.activeElement!==el)el.value=value
+      if(!el.composing&&kind!=='password'&&el.value!==value&&!edits.has(n.key))el.value=value
       break
     case 'LABEL':
       el.toggleAttribute('data-empty',!title)
@@ -342,7 +351,7 @@ document.addEventListener('keydown',e=>{
       focusable[(i+focusable.length+(e.shiftKey?-1:1))%focusable.length].focus()}
     return
   }
-  const chord=ctrl?k:k==='enter'?'return':'key+'+k.replace('arrow','')
+  const chord=ctrl?k:k==='escape'?'escape':k==='enter'?'return':'key+'+k.replace('arrow','')
   if(!state)return
   const match=state.nodes.find(n=>n.shortcut===chord&&!n.disabled&&(!modal||modal.contains(views.get(n.key))))
   if(match){e.preventDefault();send(0,match.key)}

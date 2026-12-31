@@ -5,7 +5,8 @@ pkg=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH= cd -- "$pkg/../.." && pwd)
 usage() {
     echo 'packages/vela-ui/ui new DIRECTORY'
-    echo 'packages/vela-ui/ui wasm VIEW.vel --model MODEL.vel -o DIRECTORY'
+    echo 'packages/vela-ui/ui wasm VIEW.vel [--model MODEL.vel] -o DIRECTORY'
+    echo 'packages/vela-ui/ui windows FILE.vel -o DIRECTORY'
     echo 'packages/vela-ui/ui audit TREE.json [--pixels] [--strict]'
     echo 'packages/vela-ui/ui web|qt|replay|pipe FILE.vel [--port N | --steps JSON]'
     echo 'packages/vela-ui/ui run FILE.vel [ARGS...]'
@@ -28,11 +29,12 @@ case "$1" in
         cp "$pkg/desktop/counter.vel" "$dest/main.vel"
         printf '%s\n' "$dest/main.vel"
         exit 0 ;;
+    windows) shift; exec python3 -B "$pkg/portable/windows.py" "$@" ;;
     wasm) shift; exec python3 -B "$pkg/portable/wasm.py" "$@" ;;
     audit) shift; exec python3 -B "$pkg/portable/audit.py" "$@" ;;
     web|qt|replay|pipe) exec python3 -B "$pkg/portable/host.py" "$@" ;;
 esac
-[ "$(uname -sm)" = "Darwin arm64" ] || fail "windows require Apple Silicon macOS"
+[ "$(uname -sm)" = "Darwin arm64" ] || fail "the AppKit launcher requires Apple Silicon macOS"
 [ -x "$root/vela" ] || fail "run from the full Vela workspace with packages/vela-ui checked out"
 mode=$1
 entry=$2
@@ -63,9 +65,7 @@ esac
 stage=$(mktemp -d "$folder/.vela-ui.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 trap 'exit 1' HUP INT TERM
-(cd "$root" && VELA_DRIVER=legacy ./vela asm "$entry" -o "$stage/app.s")
-/usr/bin/clang -arch arm64 -O2 -fobjc-arc -fmodules -I"$root/packages/vela/src" \
-    "$stage/app.s" "$pkg"/native/*.m -framework Carbon -framework Security -framework UserNotifications -framework Metal -framework AppKit -framework QuartzCore -o "$stage/app"
+(cd "$root" && ./vela build "$entry" --package ui -o "$stage/app")
 case "$mode" in
     run) "$stage/app" "$@" ;;
     build)

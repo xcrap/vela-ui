@@ -166,10 +166,27 @@ fn heading(mut v: stringVector, key: string, label: string, column: u64, q: Quer
 }
 
 fn pager(mut v: stringVector, key: string, bounds: Page, total: u64, p: theme.Palette) {
+    pageControls(mut v, key, bounds, total, 0, p)
+}
+
+// Public: Provide 8, 12, 24 or 48 to show a page size picker. A change to
+// key + ".size" delivers its zero-based menu index. Zero hides the picker.
+fn pageControls(mut v: stringVector, key: string, bounds: Page, total: u64, size: u64, p: theme.Palette) {
     desktop.row(mut v, key, 8)
     first = bounds.start + 1
     if total == 0 { first = 0 }
     kit.type(mut v, key + ".total", text(first) + "–" + text(bounds.stop) + " of " + text(total), 13, "normal", p.muted)
+    if size != 0 {
+        selectedSize = 0
+        if size == 12 { selectedSize = 1 }
+        if size == 24 { selectedSize = 2 }
+        if size == 48 { selectedSize = 3 }
+        kit.type(mut v, key + ".label", "Rows per page", 13, "normal", p.muted)
+        desktop.size(mut v, 98, 24)
+        kit.dropdown(mut v, key + ".size", "Rows per page", "8\n12\n24\n48", selectedSize, p)
+        desktop.size(mut v, 68, 32)
+        desktop.spacer(mut v, key + ".gap", 12, 1)
+    }
     kit.iconButton(mut v, key + ".back", "Previous page", "chevron.left", p)
     desktop.border(mut v, p.rule)
     desktop.disabled(mut v, bounds.index == 0)

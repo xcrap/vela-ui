@@ -82,7 +82,7 @@ class Native(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
         cls.folder = Path(tmp.name)
-        for app in ("counter", "checklist", "gallery", "list", "admin", "widgets", "gpu", "multi", "sections", "catalog", "console"):
+        for app in ("counter", "checklist", "gallery", "list", "admin", "widgets", "gpu", "multi", "sections", "catalog", "console", "vt"):
             run(UI, "build", DESKTOP / (app + ".vel"), "-o", cls.folder / app)
 
     def replay(self, app, steps, error=None):
@@ -157,6 +157,25 @@ class Native(unittest.TestCase):
         self.assertEqual(tree["row1000"]["frame"][1], tree["list"]["frame"][1])
         self.assertNotIn("row0", tree)
         self.assertLessEqual(sum(name.startswith("row") for name in tree), 14)
+
+    def test_live_resize(self):
+        tree = self.replay("admin", [
+            {"key": "check.0"},
+            {"live": True, "width": 390, "height": 844, "expect": "navigation"},
+            {"live": True, "width": 1240, "height": 720, "expect": "rail"},
+        ])
+        self.assertNotIn("navigation", tree)
+        self.assertEqual(tree["selection"]["value"], "1 selected")
+
+    def test_page_controls(self):
+        tree = self.replay("admin", [{"key":"page.next"}, {"key":"page.size","value":"1"},
+                {"key":"filter","value":"2"}, {"key":"search","value":"tea"}, {"key":"filters.clear"}])
+        self.assertEqual(tree["page.total"]["value"], "1–12 of 18")
+        self.assertEqual(tree["page.size"]["value"],1)
+        self.assertNotIn("filters.clear",tree)
+        tree = self.replay("admin", [{"key":"review"},{"key":"search","value":"tea"},{"shortcut":"escape"}])
+        self.assertEqual(tree["page.total"]["value"], "1–8 of 18")
+        self.assertEqual(tree["table"]["frame"][3],464)
 
     def test_admin_selection(self):
         steps = [{"key": "check.0"}, {"key": "selectAll"}, {"key": "check.2"},
@@ -292,6 +311,18 @@ class Native(unittest.TestCase):
             changed = self.replay("admin", steps + [{"key":"review.1"}, {"key":"status","value":"0"}, {"key":"confirm"}])
             self.assertNotIn("review.1", changed)
             self.assertIn("stats.1", changed)
+
+    def test_vt(self):
+        def chunk(value):
+            return {"key":"vt.input","value":value,"submit":True}
+        steps = [chunk("hello\x1b[2;4Habc\x1b[1;1HOK"),chunk("\x1b[?1049h\x1b[2Jalt"),
+                 chunk("\x1b[?1049l"),chunk("\x1b[3;1H\x1b_Ga=T,f=24,s=1,v=1,i=8,m=1;/w\x1b\\"),
+                 chunk("\x1b_Gm=0;AA\x1b\\")]
+        tree = self.replay("vt",steps)
+        self.assertEqual(tree["vt.output"]["value"],"OKllo\n   abc\n\ufffc")
+        self.assertEqual(tree["media"]["value"],"Images 1")
+        tree = self.replay("vt",steps+[chunk("\x1b_Ga=d,i=8\x1b\\\x1b_Ga=T,f=100;!!!\x1b\\")])
+        self.assertEqual(tree["media"]["value"],"Images 0")
 
     def test_transcript(self):
         def chunk(value):

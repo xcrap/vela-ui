@@ -160,7 +160,8 @@ static vx_result effect(NSString *op, NSString *key, NSString *value) {
             [link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
             host.displayLink = link;
         } else host.displayLink = [NSTimer scheduledTimerWithTimeInterval:1.0/fps target:host selector:@selector(tick:) userInfo:nil repeats:YES];
-    } else if ([op isEqual:@"terminal.feed"] || [op isEqual:@"terminal.links"] || [op isEqual:@"terminal.close"]) {
+    } else if ([@[@"terminal.feed",@"terminal.links",@"terminal.close",@"terminal.screen",
+                  @"terminal.images",@"terminal.resize"] containsObject:op]) {
         return VUITerminalCommand(op, key, value);
     } else if (host.snapshot) {
         if ([@[@"announce",@"visible",@"menu",@"haptic",@"badge"] containsObject:op]) return vx_ok("",0);

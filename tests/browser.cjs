@@ -7,10 +7,11 @@ const {chromium, webkit} = require('playwright')
 const pkg = path.resolve(__dirname, '..')
 
 async function test(engine) {
-  const child = spawn(path.join(pkg, 'ui'), ['web', path.join(pkg,'desktop/admin.vel')], {stdio:['ignore','pipe','inherit']})
+  const offline = process.env.VELA_OFFLINE_URL
+  const child = !offline && spawn(path.join(pkg, 'ui'), ['web', path.join(pkg,'desktop/admin.vel')], {stdio:['ignore','pipe','inherit']})
   let browser
   try {
-    const url = await Promise.race([
+    const url = offline || await Promise.race([
       once(child.stdout, 'data').then(([data]) => data.toString().trim()),
       once(child,'exit').then(() => { throw Error('Vela exited before opening a session') })
     ])
@@ -22,6 +23,7 @@ async function test(engine) {
     await page.goto(url,{timeout:15000})
     const control = key => page.locator('[data-key="' + key + '"]')
     await control('edit.0').waitFor()
+    if(offline)await page.context().setOffline(true)
     const toolbar = await Promise.all(['search','filter','columns'].map(k=>control(k).boundingBox()))
     assert.equal(new Set(toolbar.map(b=>b.height)).size,1)
     assert.equal(new Set(toolbar.map(b=>b.y)).size,1)
@@ -32,6 +34,15 @@ async function test(engine) {
     await control('filter').click()
     await page.getByRole('option',{name:'All statuses'}).click()
     await control('edit.1').waitFor()
+    await control('page.size').click()
+    await page.getByRole('option',{name:'12',exact:true}).click()
+    await control('page.total').getByText('1–12 of 18').waitFor()
+    await control('search').fill('azores')
+    await control('filters.clear').click()
+    await control('page.total').getByText('1–12 of 18').waitFor()
+    await control('page.size').click()
+    await page.getByRole('option',{name:'8',exact:true}).click()
+    await control('page.total').getByText('1–8 of 18').waitFor()
     await page.setViewportSize({width:390,height:844})
     await control('navigation').waitFor()
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390)
@@ -95,12 +106,19 @@ async function test(engine) {
     await control('cancel').click()
     await control('search').fill('no such story')
     await control('empty.action').click()
-    await control('edit.0').waitFor()
+    // Clearing filters retains the latest-first ordering after a new story.
+    await control('edit.19').getByText('Ocean 🌊').waitFor()
+    await control('page.total').getByText('1–8 of 19').waitFor()
+    await control('search').fill('ocean')
+    await control('filters.clear').waitFor()
+    await page.keyboard.press('Escape')
+    await control('filters.clear').waitFor({state:'detached'})
+    assert.equal(await control('search').inputValue(),'')
     assert.deepEqual(errors,[])
-    console.log(engine.name(), 'admin workflows passed')
+    console.log(engine.name(), offline?'offline':'hosted', 'admin workflows passed')
   } finally {
     if(browser) await browser.close()
-    child.kill('SIGINT')
+    if(child)child.kill('SIGINT')
   }
 }
 (async () => {for (const engine of [chromium,webkit]) await test(engine)})().catch(err=>{

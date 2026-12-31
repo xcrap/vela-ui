@@ -25,3 +25,11 @@ fn pane(mut v: stringVector, key: string, output: string, input: string, height:
 // are returned as inert HTTP(S) ranges. Offsets are measured in UTF-16.
 fn feed(key: string, chunk: string) -> Result { return window.uiService("terminal.feed", key, chunk) }
 fn links(key: string) -> Result { return window.uiService("terminal.links", key, "") }
+
+// Public: Replay VT output in the same grid used by local and remote sessions.
+// Network sessions must explicitly opt in with a wss URL, or ws on loopback.
+fn screen(key: string, chunk: string) -> Result { return window.uiService("terminal.screen", key, chunk) }
+fn images(key: string) -> Result { return window.uiService("terminal.images", key, "") }
+fn connect(key: string, url: string) -> Result { return window.uiService("terminal.connect", key, url) }
+fn keyPress(key: string, name: string) -> Result { return window.uiService("terminal.key", key, name) }
+fn paste(key: string, value: string) -> Result { return window.uiService("terminal.paste", key, value) }

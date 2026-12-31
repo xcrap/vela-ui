@@ -2,6 +2,8 @@
 
 [Run the examples](../README.md#run-the-examples) from the root of the Vela workspace. The [counter](../desktop/counter.vel) is the smallest example. [Vela Admin](../desktop/admin.vel) shows how the pieces fit together in a larger app.
 
+See [the UI guides](https://xcrap.github.io/vela/docs/ui/) for a walkthrough. On Apple Silicon use `./vela build packages/vela-ui/desktop/admin.vel --package ui -o Admin`. The standalone compiler checks native argument and return types against the package adapter. AppKit owns the main thread. During live resizing the Vela thread handles Resize and presents a new frame before the callback returns.
+
 ## From input to a new frame
 
 1. Keep durable data in an application model. [Stories](../desktop/stories.vel) assigns each new row a stable ID and stores the archive flag separately from publication status.
@@ -53,7 +55,14 @@ Use [keyboard](../desktop/keyboard.vel) for focus-specific chords, repeat and pr
 
 [Platform](../desktop/platform.vel) adds display selection, window tabs, toolbar and quit policies, nested menu entries, configurable shortcuts, file and PNG clipboard operations, accessibility focus and popover placement. Treat the sharing preference as a host request. It cannot guarantee that content will be excluded from a recording. [Display](../desktop/display.vel) chooses a screen by visible overlap, including negative origins. Use [vault](../desktop/vault.vel) for isolated in-memory tests.
 
-A bundled application can request notifications or use its own Keychain records. Keep user defaults for ordinary preferences. The [terminal module](../desktop/terminal.vel) starts a trusted absolute executable only on an explicit request. It supplies a local pseudo-terminal, line input and resize commands. [Transcript](../desktop/console.vel) exercises a separate path that accepts recorded chunks. It retains up to 65,536 UTF-16 units with ANSI color, weight, underline, horizontal cursor movement, line clearing and inert HTTP and HTTPS link ranges. Full VT screens, remote sessions and Kitty graphics remain outside this adapter.
+A bundled application can request notifications or use its own Keychain records. Keep user defaults for ordinary preferences. The [terminal module](../desktop/terminal.vel) starts a trusted absolute executable only on an explicit request. It supplies a local pseudo-terminal, line input and resize commands. [Transcript](../desktop/console.vel) exercises a separate path that accepts recorded chunks. It retains up to 65,536 UTF-16 units with ANSI color, weight, underline, horizontal cursor movement, line clearing and inert HTTP and HTTPS link ranges. The [VT example](../desktop/vt.vel) uses a separate screen with libvterm 0.3.3, alternate buffers, bounded scrollback and inline Kitty PNG, RGB or RGBA media. `terminal.screen` feeds a recording. `terminal.images` reports the number of registered images. Only direct transfers are accepted. File, temporary-file and shared-memory transfers are disabled. Direct images have a 2048-pixel limit per axis and a combined eight-megapixel budget per screen.
+
+Use `terminal.start` with an absolute executable or `terminal.connect` with a secure WebSocket URL. Plain WS is restricted to loopback. `terminal.resize` adjusts the VT grid and forwards the size to a local PTY or the HTTP parent of a remote `/connect` endpoint. `terminal.keyPress` sends named navigation keys. `terminal.paste` follows bracketed paste mode and rejects escape characters. Call `terminal.close` to release a session. The loopback integration test uses Python with aiohttp and no external server.
+
+```sh
+packages/vela-ui/ui run packages/vela-ui/desktop/vt.vel --local /bin/cat
+python3 -B packages/vela-ui/tests/remote.py
+```
 
 The [Metal example](../desktop/gpu.vel) compiles an app-supplied fragment function named `paint` on a full-screen triangle. A changed source or surface size triggers a new draw. The host reads the texture back for display and capture. [Surface](../desktop/surface.vel) accepts triangles with 12 bytes per vertex. Pack x, y, u and v as four unsigned little-endian 16-bit values normalized to 0–65535 and append RGBA8. Upload RGBA8 images with `pixels`, replace by handle and explicitly `release`. Use `surface.prepare` to create a persistent GPU texture from an image. A custom Objective-C embedder can call `VUIBindTexture` with a completed shader-readable 2D Metal texture from the same device. Rebind after external updates. A failed shader reload leaves the last working shader intact. Inspect `status` for diagnostics. `path.plan` accepts space-separated dependencies per pass and computes the last use of each previously produced texture.
 
@@ -69,19 +78,39 @@ python3 -m pip install PySide6-Essentials
 packages/vela-ui/ui qt packages/vela-ui/desktop/admin.vel
 ```
 
-For Windows, the experimental split configuration runs the Qt view on Windows and the Vela process inside WSL. Install PySide6 Essentials in Windows Python. Adjust both Linux paths for the workspace in WSL.
+Build a native x64 Windows model using a full Apple Silicon workspace with Rust, Zig and Python 3. Transfer the resulting directory to Windows. The host talks directly to the compiled process through a length-prefixed pipe. No Linux installation or network listener is required.
 
-```powershell
-py packages/vela-ui/portable/qt.py wsl.exe /home/me/vela/packages/vela-ui/ui pipe /home/me/vela/packages/vela-ui/desktop/admin.vel
+```sh
+packages/vela-ui/ui windows packages/vela-ui/desktop/admin.vel -o admin-win
 ```
 
-For an optional Qt GPU compositor, set `VELA_QT_GPU` to `Metal`, `Vulkan` or `Direct3D12` on a compatible system with recent PySide6 Essentials. The canvas rasterizes its paths with QPainter and uploads the result to a Qt graphics texture. The default widget path works offscreen. On Linux, select an active display with `QT_QPA_PLATFORM=xcb` for X11 or `QT_QPA_PLATFORM=wayland` for Wayland. Run `python3 -B packages/vela-ui/tests/qt_host.py` to drive Admin on that display. The test edits sample data in its own session.
+```powershell
+cd admin-win
+python -m pip install PySide6-Essentials==6.12.1 pyinstaller
+.\package.cmd
+.\dist\VelaApp\VelaApp.exe
+```
+
+Copy the entire `dist/VelaApp` directory when distributing the packaged app. To run from the source directory instead, use `python run_windows.py`.
+
+For an optional Qt GPU compositor, set `VELA_QT_GPU` to `Metal`, `Vulkan` or `Direct3D12` on a compatible system with recent PySide6 Essentials. The [shared renderer](../portable/gpu.py) batches the window, scroll view and overlay backgrounds, borders and canvas paths into triangle lists. QRhi submits them through one shader pair. Native controls supply input and text. To regenerate either shader with Qt Shader Tools, run `pyside6-qsb --glsl "100es,120,150" --hlsl 50 --msl 12 -o canvas.vert.qsb canvas.vert` or substitute `frag` for `vert` inside `portable/shaders`. The default widget path works offscreen. On Linux, select an active display with `QT_QPA_PLATFORM=xcb` for X11 or `QT_QPA_PLATFORM=wayland` for Wayland. Run `python3 -B packages/vela-ui/tests/qt_host.py` to drive Admin on that display. The test edits sample data in its own session.
 
 [Mobile launchers](../mobile/README.md) connect UIKit or Android views to a dedicated local session. Both controllers serialize events and use the frame version to recover from out-of-date replies.
 
 Portable hosts support a single surface. The shared set covers the admin example, including inputs, buttons, list views and layout. Each renderer supplies its own controls. AppKit-specific services, the Metal renderer and multiple native windows require the Mac launcher. Check `services.capabilities()` before using optional services.
 
 ## Standalone WebAssembly
+
+For a dynamic app, omit `--model`. The application target builds the same Vela event loop used by the desktop preview. It requires Rust and Zig at build time. After loading, all events, layout and editing run in the browser. Refreshing needs the static files and starts a fresh session.
+
+```sh
+packages/vela-ui/ui wasm packages/vela-ui/desktop/admin.vel -o admin-web
+python3 -m http.server 8082 --bind 127.0.0.1 --directory admin-web
+```
+
+Set `VELA_OFFLINE_URL=http://127.0.0.1:8082/` when running `node packages/vela-ui/tests/browser.cjs` with Playwright installed. The test disables network access after loading the app.
+
+### Scalar model
 
 Run the following commands at the workspace root and open [the local counter](http://127.0.0.1:8082/). The directory is self-contained after export. Once the browser loads it, buttons, keyboard controls and the slider work offline.
 
@@ -91,7 +120,7 @@ packages/vela-ui/ui wasm packages/vela-ui/desktop/webcounter.vel --model package
 python3 -m http.server 8082 --bind 127.0.0.1 --directory .build/vela-counter
 ```
 
-The exporter captures one Vela layout. Add `wasm.event` and `wasm.bind` to route IDs and bind text, values, availability or geometry. Export `start()`, `update(state, action, target, value)` and `read(state, slot)` with u64 parameters and results. The browser keeps strings, passes numeric values or text lengths, and packs width and height in the high and low 32 bits for resize. The [current Vela target](https://github.com/xcrap/vela/blob/main/docs/wasm.md) supports scalar functions. The full admin application uses `ui web` and a running Vela process.
+The exporter captures one Vela layout. Add `wasm.event` and `wasm.bind` to route IDs and bind text, values, availability or geometry. Export `start()`, `update(state, action, target, value)` and `read(state, slot)` with u64 parameters and results. The browser keeps strings, passes numeric values or text lengths, and packs width and height in the high and low 32 bits for resize. The [current Vela target](https://github.com/xcrap/vela/blob/main/docs/wasm.md) supports scalar functions. Use the dynamic export above for application-controlled strings and collections.
 
 ## Replay and inspection
 
