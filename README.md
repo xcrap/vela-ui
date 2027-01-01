@@ -39,6 +39,7 @@ packages/vela-ui/ui run packages/vela-ui/desktop/list.vel
 | [Transcript](desktop/console.vel) | Render a recorded ANSI stream without launching a shell. |
 | [WebAssembly](desktop/webcounter.vel) | Export the [counter model](desktop/countmodel.vel) and run it offline after the first page load. |
 | [Components](desktop/widgets.vel) | Try a stepped slider, edit a shared document and drag over a canvas. |
+| [File drops](desktop/dropzone.vel) | Drop local files into a macOS window. The example displays a count and the last path without reading the files. |
 | [Windows](desktop/multi.vel) | Change shared state from a document and a floating inspector. |
 | [Metal](desktop/gpu.vel) | Update a packed triangle, its texture and a fragment shader. Check that a rejected reload preserves the working program. |
 | [Counter](desktop/counter.vel) | Press Return to increment and Command-R to reset. |
@@ -59,7 +60,7 @@ Open an existing story and choose **Archive** in Write or Preview. From the arch
 
 Change a paragraph and press Escape. **Keep editing** returns to the same draft, including its preview. **Discard changes** leaves the saved story intact. Cancel and clicks outside the editor offer the same choice. Revert your edits and the editor closes immediately. Save with ⌘S on Mac or Ctrl+S on other platforms. A browser can warn before leaving an edited draft. Reloading still resets the demo, including stories you saved in that session.
 
-Choose an author in **Overview**, click a name in the desktop Author column or use **All authors** to see stories by that person. Combine this filter with status and free text. Focus search with ⌘F. Try `sao food rita` to match a title, topic and author together. Click a heading to sort or use the sort menu in the phone table header. **Reset** clears the search and both filters while preserving the sort. Escape clears a selection first, then resets the filters.
+Choose an author in **Overview**, click a name in the desktop Author column or use **All authors** to see stories by that person. Click a status badge to narrow the results. Click the same author or status again to remove just that filter. The active sort column shows the direction. On phones the result count sits next to the sort menu. Focus search with ⌘F. Try `sao food rita` to match a title, topic and author together. Click a heading to sort or use the sort menu in the phone table header. **Reset** clears the search and both filters while preserving the sort. Escape clears a selection first, then resets the filters.
 
 Choose a page size in the footer. **Save current view** remembers one named search, author, status and sort order. The saved view stays active across pages until you change the search, filters or sort. **Columns** controls visibility and the order of Topic and Author. Open **Commands** (⌘K) and type part of a command, move with ↑ or ↓ and press Return. **Settings** switches appearance and row density.
 
@@ -180,11 +181,15 @@ Use [`kit`](desktop/kit.vel) for application controls, [`theme`](desktop/theme.v
 
 ## Testing
 
+The [behavior checklist](docs/conformance.md) maps the nine BloodUI example flows to Vela tests and describes the host boundaries. See [sprites](desktop/sprites.vel) for self-contained PNG and SVG assets and [the transfer test](desktop/transfer_test.vel) for headless drag delivery and a deterministic timer queue.
+
 The [engine guide](docs/desktop.md#retained-layout-and-input) covers subtree reuse, hit testing, typed background work and text layout. On Apple Silicon, use `./vela ui bench --samples 11 --json .build/ui-frames.json` for headless stage timings. Choose a fresh report path. Use `./vela ui profile frames.json --hz 120` on an AppKit trace for measured frame budgets.
 
 ```sh
 ./vela run packages/vela-ui/desktop/desktop_test.vel
 ./vela run packages/vela-ui/desktop/engine_test.vel
+./vela run packages/vela-ui/desktop/transfer_test.vel
+node packages/vela-ui/tests/sprites.cjs  # requires Playwright and its Chromium and WebKit browsers
 python3 -B packages/vela-ui/tests/engine.py
 ./vela run packages/vela-ui/desktop/features.vel
 python3 -B packages/vela-ui/tests/desktop.py

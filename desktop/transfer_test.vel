@@ -1,0 +1,75 @@
+import desktop
+import layout
+import scene
+import session
+import transfer
+import timers
+
+fn clock() -> Result {
+    q = vector()
+    ready = vector()
+    timers.after(mut q, 7, 40)?
+    timers.after(mut q, 4, 9)?
+    timers.after(mut q, 1, 10)?
+    timers.after(mut q, 4, 10)?
+    timers.after(mut q, 3, 10)?
+    if !timers.cancel(mut q, 3) || timers.cancel(mut q, 3) { return failure("cancel timer") }
+    timers.advance(mut q, 9, mut ready)?
+    if ready.len != 0 { return failure("early delivery") }
+    timers.advance(mut q, 1, mut ready)?
+    if ready.len != 2 || ready[0] != 1 || ready[1] != 4 { return failure("timer order") }
+    bad = timers.after(mut q, 7, ~0)
+    if bad.ok { return failure("deadline wrapped") }
+    timers.advance(mut q, 30, mut ready)?
+    timers.advance(mut q, 0, mut ready)?
+    if ready.len != 3 || ready[2] != 7 || timers.now(q) != 40 { return failure("lost timer") }
+    return success("")
+}
+
+fn main() {
+    clock()?
+    v = stringVector()
+    f = vector()
+    commands = vector()
+    scroll = dict()
+    history = dict()
+    state = dict()
+    desktop.column(mut v, "list", 0, 0)
+    desktop.button(mut v, "origin", "Drag")
+    desktop.button(mut v, "inbox", "Drop")
+    desktop.button(mut v, "closed", "Closed")
+    desktop.disabled(mut v, true)
+    desktop.end(mut v)
+    layout.compute(v, 120, 96, mut f)?
+    scene.compile(v, f, scroll, mut commands)?
+    session.commit(mut history, v)
+    transfer.accept(mut state, history, "inbox", transfer.Kind.Item)?
+    transfer.accept(mut state, history, "closed", transfer.Kind.Item)?
+    item = transfer.start(mut state, history, "origin", "draft")?
+    miss = transfer.hover(state, history, item, v, commands, 4, 70)
+    if miss.token != 0 { fail("disabled drop") }
+    offer = transfer.hover(state, history, item, v, commands, 4, 34)
+    if offer.target != "inbox" || !transfer.finish(mut state, history, item, offer, v, commands, 4, 39) { fail("internal drop") }
+    if transfer.finish(mut state, history, item, offer, v, commands, 4, 39) { fail("repeated drop") }
+    paths = stringVector()
+    empty = transfer.fromFiles(mut state, paths)
+    if empty.ok { fail("empty paths") }
+    push(mut paths, "Pico\n2026.jpg")
+    push(mut paths, "海.png")
+    incoming = transfer.fromFiles(mut state, paths)?
+    clear(mut paths)
+    wrong = transfer.hover(state, history, incoming, v, commands, 4, 40)
+    if wrong.target != "" { fail("unexpected file offer") }
+    transfer.accept(mut state, history, "inbox", transfer.Kind.Files)?
+    accepted = transfer.hover(state, history, incoming, v, commands, 4, 40)
+    if !transfer.finish(mut state, history, incoming, accepted, v, commands, 4, 40) { fail("file delivery") }
+    transfer.paths(incoming, mut paths)?
+    if paths.len != 2 || paths[0] != "Pico\n2026.jpg" || paths[1] != "海.png" { fail("lost file offer") }
+    old = transfer.start(mut state, history, "origin", "draft")?
+    next = transfer.hover(state, history, old, v, commands, 4, 40)
+    blank = stringVector()
+    session.commit(mut history, blank)
+    session.commit(mut history, v)
+    if transfer.finish(mut state, history, old, next, v, commands, 4, 40) { fail("stale gesture") }
+    print("Internal and synthetic file drops and foreground timers passed")
+}

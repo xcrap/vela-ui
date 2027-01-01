@@ -13,7 +13,9 @@ vx_native_v_uiQuit: b _VUIBridge_uiQuit
 vx_native_v_uiLayoutStart: b _VUIBridge_uiLayoutStart
 vx_native_rsssssuuuuussssss_uiStage: b _VUIBridge_uiStage
 vx_native_r_uiCommit: b _VUIBridge_uiCommit
+vx_native_uus_uiLineAdd: b _vx_ext_uiLineAdd
 vx_native_u_uiNanoseconds: b _VUIBridge_uiNanoseconds
+vx_native_u_uiThreadNanoseconds: b _VUIBridge_uiThreadNanoseconds
 vx_native_vu_uiBegin: b _VUIBridge_uiBegin
 vx_native_usssu_uiLabelWidth: b _VUIBridge_uiLabelWidth
 vx_native_rsssssuuuuussssss_uiMount: b _VUIBridge_uiMount

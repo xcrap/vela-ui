@@ -1,0 +1,94 @@
+import records
+import desktop
+import scene
+import session
+import flow
+
+// Public: Use one state dictionary and one committed session history per
+// window. A new gesture supersedes the last one. File paths are data only,
+// supplied by the host or by a test, and never opened by the dispatcher.
+enum Kind { Item, Files }
+struct Drag {
+    token: u64
+    source: string
+    born: u64
+    kind: Kind
+    payload: string
+}
+struct Offer {
+    token: u64
+    target: string
+    born: u64
+}
+
+fn start(mut state: dict, history: dict, key: string, value: string) -> Result<Drag> {
+    born = session.generation(history, key)
+    if born == 0 { return failure("unmounted drag source") }
+    return success(Drag(flow.issue(mut state, "drag"), key, born, Kind.Item, value))
+}
+
+fn fromFiles(mut state: dict, paths: stringVector) -> Result<Drag> {
+    if paths.len == 0 { return failure("empty file drop") }
+    for path in paths {
+        if path == "" || path.len > 99999999 { return failure("missing file path") }
+    }
+    return success(Drag(flow.issue(mut state, "drag"), "", 0, Kind.Files, records.pack(paths)))
+}
+
+// Public: After a successful release decode the original offer, even when
+// the host supplies paths only on entry or has since reused its buffer.
+fn paths(drag: Drag, mut out: stringVector) -> Result {
+    if drag.kind != Kind.Files { return failure("expected file drop") }
+    return records.unpack(drag.payload, mut out)
+}
+
+// Public: Register a mounted target for one or both kinds of payload.
+// A replacement control with the same key must opt in again.
+fn accept(mut state: dict, history: dict, key: string, kind: Kind) -> Result {
+    born = session.generation(history, key)
+    if born == 0 { return failure("unmounted drop target") }
+    state[text(u64(kind)) + ":" + key] = born
+    return success("")
+}
+
+fn hover(state: dict, history: dict, drag: Drag, v: stringVector, commands: vector, x: u64, y: u64) -> Offer {
+    miss = Offer(0, "", 0)
+    if drag.token == 0 || state["drag"] != drag.token { return miss }
+    if drag.kind == Kind.Item && (drag.born == 0 || session.generation(history, drag.source) != drag.born) { return miss }
+    key = scene.pick(v, commands, x, y, true)
+    if key == "" || key == drag.source { return miss }
+    born = session.generation(history, key)
+    if born == 0 || state[text(u64(drag.kind)) + ":" + key] != born { return miss }
+    return Offer(drag.token, key, born)
+}
+
+fn cancel(mut state: dict, drag: Drag) -> bool {
+    return flow.accept(mut state, "drag", drag.token)
+}
+
+// Public: Recheck the pointer and both mount generations on release. A
+// rejected release ends the gesture just like a successful delivery.
+fn finish(mut state: dict, history: dict, drag: Drag, offer: Offer, v: stringVector, commands: vector, x: u64, y: u64) -> bool {
+    current = hover(state, history, drag, v, commands, x, y)
+    if !cancel(mut state, drag) { return false }
+    return current.token != 0 && current.token == offer.token && current.target == offer.target && current.born == offer.born
+}
+
+// Public: Opt a row, column, grid, stack or spacer into local file drops
+// on macOS. A file panel reply is a separate File action.
+fn receiveFiles(mut v: stringVector) {
+    desktop.style(mut v, "fileDrop", "1")
+}
+
+fn dropped(event: desktop.Event, mut paths: stringVector) -> Result {
+    if event.action != desktop.Action.Drop { return failure("expected file drop") }
+    data = stringVector()
+    records.unpack(event.value, mut data)?
+    if data.len == 0 { return failure("empty file drop") }
+    for path in data {
+        if path.len == 0 || path[0] != '/' { return failure("expected absolute file path") }
+    }
+    clear(mut paths)
+    for path in data { push(mut paths, path) }
+    return success("")
+}

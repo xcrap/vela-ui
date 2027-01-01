@@ -21,6 +21,54 @@ NSColor *VUIColor(NSString *value) {
 }
 
 @implementation VUIGroup
+- (BOOL)canReceiveFiles {
+    VUIHost *owner = (VUIHost *)self.window.delegate;
+    return self.fileDrop && !self.isHiddenOrHasHiddenAncestor && self.identifier &&
+           !owner.closed && !owner.rendering && owner.views[self.identifier] == self && [owner allowed:self];
+}
+
+// Local paths are opaque data. Never open them or resolve aliases. Use
+// UTF-8 byte lengths so line breaks and colons in names survive delivery.
+- (BOOL)receivePaths:(NSArray<NSString *> *)paths {
+    if (![self canReceiveFiles] || ![paths isKindOfClass:NSArray.class] || !paths.count) return NO;
+    NSMutableString *payload = [NSMutableString string];
+    for (NSString *path in paths) {
+        if (![path isKindOfClass:NSString.class] || ![path hasPrefix:@"/"]) return NO;
+        NSUInteger size = [path lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+        if (!size || size > 99999999 || !path.UTF8String || strlen(path.UTF8String) != size) return NO;
+        [payload appendFormat:@"%lu:%@",(unsigned long)size,path];
+    }
+    [(VUIHost *)self.window.delegate send:VUIDrop key:self.identifier value:payload];
+    return YES;
+}
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
+    self.incomingPaths = nil;
+    if (![self canReceiveFiles] || !(sender.draggingSourceOperationMask & NSDragOperationCopy))
+        return NSDragOperationNone;
+    NSArray *urls = [sender.draggingPasteboard readObjectsForClasses:@[NSURL.class]
+        options:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}];
+    NSMutableArray *paths = [NSMutableArray new];
+    for (NSURL *url in urls) {
+        if (!url.isFileURL || !url.path.length || (url.host.length && ![url.host isEqual:@"localhost"]))
+            return NSDragOperationNone;
+        [paths addObject:url.path];
+    }
+    if (!paths.count) return NSDragOperationNone;
+    self.incomingPaths = [paths copy];
+    return [self draggingUpdated:sender];
+}
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender {
+    NSPoint location = [self convertPoint:sender.draggingLocation fromView:nil];
+    return self.incomingPaths && [self canReceiveFiles] && NSPointInRect(location,self.visibleRect) &&
+           (sender.draggingSourceOperationMask & NSDragOperationCopy) ? NSDragOperationCopy : NSDragOperationNone;
+}
+- (void)draggingExited:(id<NSDraggingInfo>)sender { self.incomingPaths = nil; }
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
+    BOOL valid = [self draggingUpdated:sender] == NSDragOperationCopy;
+    NSArray *paths = self.incomingPaths;
+    self.incomingPaths = nil;
+    return valid && [self receivePaths:paths];
+}
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];
     if (self.tracking) { [self removeTrackingArea:self.tracking]; self.tracking = nil; }

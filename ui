@@ -32,7 +32,7 @@ case "$1" in
         dest=$2
         case "$dest" in /*) ;; *) dest=$PWD/$dest ;; esac
         mkdir "$dest" || fail "choose a new directory"
-        for name in animation controls desktop display document flow inspect keyboard kit layout motion notice path platform reactive rowindex scene services session surface table tasks terminal textedit textstyle theme typed vault wasm window; do
+        for name in animation controls desktop display document flow inspect keyboard kit layout lines motion notice path platform reactive records rowindex scene services session surface table tasks terminal textedit textstyle theme timers transfer typed vault wasm window; do
             cp "$pkg/desktop/$name.vel" "$dest/$name.vel"
         done
         printf '%s\n' 'enum App { Ignore, Add, Reset }' 'enum Child { Increment, Clear }' > "$dest/messages.vel"

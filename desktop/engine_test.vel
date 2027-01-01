@@ -107,6 +107,25 @@ fn picking() -> Result {
     if scene.pick(v, commands, 4, 0, true) != "1" || scene.pick(v, commands, 4, 12, true) != "" { return failure("action pick") }
     if scene.pick(v, commands, 4, 20, false) != "name.2" || scene.pick(v, commands, 4, 39, true) != "3" { return failure("paint order") }
     if scene.pick(v, commands, 4, 40, false) != "" || scene.pick(v, commands, 120, 0, false) != "" { return failure("edge pick") }
+    index = vector()
+    scene.index(commands, mut index)?
+    for x in 0..122 {
+        for y in 0..45 {
+            for mode in 0..2 {
+                if scene.indexed(v, commands, index, x, y, mode == 1) != scene.pick(v, commands, x, y, mode == 1) {
+                    return failure("indexed pick differs")
+                }
+            }
+        }
+    }
+    keys = dict()
+    scene.bind(v, mut keys)?
+    scene.background(mut v, keys, "2", "FFFFFF")?
+    absent = scene.background(mut v, keys, "missing", "FFFFFF")
+    if absent.ok || v[keys["2"]+desktop.fill] != "FFFFFF" { return failure("paint key") }
+    v[keys["2"]+desktop.id] = "replacement"
+    stale = scene.background(mut v, keys, "2", "000000")
+    if stale.ok || v[keys["2"]+desktop.fill] != "FFFFFF" { return failure("stale paint binding") }
     if commands.len > scene.stride * 7 { return failure("missed culling") }
     return success("")
 }
@@ -132,7 +151,51 @@ fn switchedParent() -> Result {
     return success("")
 }
 
+fn resize() -> Result {
+    v = stringVector()
+    f = vector()
+    ref = vector()
+    desktop.scroll(mut v, "list", 5, desktop.grow)
+    for i in 0..25 {
+        k = text(i)
+        desktop.row(mut v, k, i % 4)
+        if i%2 == 0 { desktop.edges(mut v, i%3, 5, 2, i%7) }
+        else { desktop.set(mut v, desktop.inset, text(i%6)) }
+        if i%5 == 0 { desktop.rtl(mut v) }
+        desktop.label(mut v, k+"a", "One")
+        if i%2 == 0 { desktop.spacer(mut v, k+"b", i*5, i) }
+        else { desktop.spacer(mut v, k+"b", desktop.grow, desktop.grow) }
+        desktop.label(mut v, k+"c", "Two")
+        if i%3 == 0 { desktop.bounds(mut v, 14, 50, 0, desktop.grow) }
+        desktop.end(mut v)
+    }
+    desktop.end(mut v)
+    layout.compute(v, 120, 35, mut f)?
+    if f[6*layout.stride+layout.complex] != layout.equalCells { return failure("equal row not recognized") }
+    for i in 0..50 {
+        layout.reflow(v, i*7, i*31, mut f)?
+        layout.compute(v, i*7, i*31, mut ref)?
+        // Force every container through the full constraint solver.
+        for j in 0..(ref.len/layout.stride) {
+            b = j*layout.stride
+            if ref[b+layout.count] > 0 {
+                prior = ref[b+layout.complex]
+                ref[b+layout.complex] = 1
+                layout.arrange(v, mut ref, b)
+                ref[b+layout.complex] = prior
+            }
+        }
+        for k in 0..f.len {
+            if ref[k] != f[k] { return failure("resize differs at " + text(k)) }
+        }
+    }
+    invalid = layout.reflow(v, desktop.grow+1, 0, mut f)
+    if invalid.ok || f[layout.w] != 343 { return failure("bad viewport committed") }
+    return success("")
+}
+
 fn main() {
+    resize()?
     previous = stringVector()
     frames = vector()
     for i in 0..60 {

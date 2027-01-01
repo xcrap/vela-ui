@@ -100,3 +100,74 @@ fn pick(v: stringVector, commands: vector, x: u64, y: u64, actionsOnly: bool) ->
     }
     return ""
 }
+
+// Public: Build a compact y-axis index for repeated picking on a retained
+// display list. Each chain is in reverse paint order. Long overlapping
+// rectangles can make an index more expensive than a scan, so cap the
+// number of links and fall back to ordinary picking in that case.
+fn index(commands: vector, mut bands: vector) -> Result {
+    clear(mut bands)
+    if commands.len % stride != 0 { return failure("incomplete command") }
+    if commands.len == 0 { return success("") }
+    height = commands[bottom]
+    if height == 0 || height > desktop.grow { return failure("invalid root height") }
+    step = (height + 1023) / 1024
+    if step < 16 { step = 16 }
+    push(mut bands, step)
+    for i in 0..((height+step-1)/step) { push(mut bands, 0) }
+    for i in 0..(commands.len / stride) {
+        b = i * stride
+        start = commands[b+top]
+        limit = commands[b+bottom]
+        if start >= limit || limit > height {
+            clear(mut bands)
+            return failure("invalid command bounds")
+        }
+        if bands.len > commands.len * 4 + 1025 {
+            clear(mut bands)
+            return success("")
+        }
+        for j in (start/step)..((limit+step-1)/step) {
+            link = bands[j+1]
+            bands[j+1] = bands.len
+            push(mut bands, b)
+            push(mut bands, link)
+        }
+    }
+    return success("")
+}
+
+// Public: Rebuild the index whenever the command list is replaced.
+fn indexed(v: stringVector, commands: vector, bands: vector, x: u64, y: u64, actionsOnly: bool) -> string {
+    if bands.len == 0 { return pick(v, commands, x, y, actionsOnly) }
+    if y >= commands[bottom] { return "" }
+    link = bands[1 + y/bands[0]]
+    while link != 0 {
+        b = bands[link]
+        if (!actionsOnly || commands[b+target] != 0) && y >= commands[b+top] && y < commands[b+bottom] &&
+            x >= commands[b+left] && x < commands[b+right] { return v[commands[b+node] + desktop.id] }
+        link = bands[link+1]
+    }
+    return ""
+}
+
+// Public: Bind paint updates to the stable keys of a validated scene. Build
+// a fresh map on structural edits. No geometry or input flags are writable.
+fn bind(v: stringVector, mut keys: dict) -> Result {
+    if v.len == 0 || v.len % desktop.stride != 0 || keys.len != 0 { return failure("expected a view and a fresh map") }
+    for i in 0..(v.len / desktop.stride) {
+        a = i * desktop.stride
+        if v[a] != "end" { keys[v[a+desktop.id]] = a }
+    }
+    return success("")
+}
+
+fn background(mut v: stringVector, keys: dict, key: string, color: string) -> Result {
+    if !hasKey(keys, key) { return failure("unknown paint target") }
+    a = keys[key]
+    if a >= v.len || a % desktop.stride != 0 || v.len-a < desktop.stride || v[a+desktop.id] != key {
+        return failure("stale paint target")
+    }
+    v[a+desktop.fill] = color
+    return success("")
+}

@@ -1,0 +1,47 @@
+import desktop
+import layout
+
+extern fn uiThreadNanoseconds() -> u64
+
+fn checkBox(f: vector, b: u64, x: u64, y: u64, w: u64, h: u64) {
+    if f[b+layout.x] != x || f[b+layout.y] != y || f[b+layout.w] != w || f[b+layout.h] != h {
+        fail("incorrect bounds at frame " + text(b/layout.stride))
+    }
+}
+
+fn resize(rows: u64) -> Result {
+    v = stringVector()
+    f = vector()
+    height = 40 + rows * 44
+    desktop.column(mut v, "orders", 0, 0)
+    desktop.spacer(mut v, "header", 0, 40)
+    for i in 0..rows {
+        desktop.row(mut v, "row." + text(i), 0)
+        desktop.size(mut v, 0, 44)
+        for j in 0..5 { desktop.spacer(mut v, text(i*5+j), 0, 44) }
+        desktop.end(mut v)
+    }
+    desktop.end(mut v)
+    layout.compute(v, 1025, height, mut f)?
+    for step in 0..24 {
+        w = 1100 + step * 75 % 400
+        start = uiThreadNanoseconds()
+        layout.reflow(v, w, height, mut f)?
+        spent = uiThreadNanoseconds() - start
+        checkBox(f, 0, 0, 0, w, height)
+        checkBox(f, layout.stride, 0, 0, w, 40)
+        for i in 0..rows {
+            row = (2 + 7*i)*layout.stride
+            checkBox(f, row, 0, 40+i*44, w, 44)
+            for j in 0..5 { checkBox(f, row + (1+j)*layout.stride, j*(w/5), 0, w/5, 44) }
+        }
+        print("SAMPLE " + text(rows) + " " + text(step) + " " + text(w) + " " + text(spent))
+    }
+    return success("")
+}
+
+fn main() {
+    resize(30)?
+    resize(300)?
+    resize(3000)?
+}

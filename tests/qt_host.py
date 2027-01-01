@@ -159,3 +159,17 @@ if not native and sys.platform != 'win32':
             finally:
                 if proc.poll() is None:
                     proc.terminate()
+
+if not native:
+    with subprocess.Popen([PACKAGE/'ui', 'pipe', PACKAGE/'desktop/sprites.vel'],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        try:
+            sprites = qt.Surface(qt.Pipe(proc))
+            for key, ratio in (('wide', 2), ('tall', 0.5)):
+                picture = sprites.nodes[key].pixmap()
+                assert not picture.isNull()
+                assert picture.width()/picture.height() == ratio
+            print('Qt embedded PNG and SVG passed')
+        finally:
+            if proc.poll() is None:
+                proc.terminate()

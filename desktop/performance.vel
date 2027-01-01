@@ -235,11 +235,25 @@ fn main() {
     width = 1280
     height = 800
     selected = 0-1
+    keys = dict()
+    interaction = count != 0 && (task == "hover" || task == "scroll" || task == "click")
     for tick in 0..(samples+3) {
         begin = micro.uiNanoseconds()
-        retained = task == "compile" || task == "static"
+        retained = interaction || task == "compile" || task == "static"
         if !retained || tick == 0 { clear(mut v) }
-        if retained {
+        if interaction {
+            if tick == 0 { dashboard(mut v, count, 0-1, 0-1) }
+            if task == "scroll" {
+                if (tick+1)/4%2 == 0 { offset = offset + 10 }
+                else { offset = layout.subtract(offset, 10) }
+            } else {
+                if tick == 0 { scene.bind(v, mut keys)? }
+                if selected < count { scene.background(mut v, keys, "order." + text(selected), "FFFFFF")? }
+                selected = tick % 17
+                if task == "hover" { selected = 2 + (tick+1)%2 }
+                scene.background(mut v, keys, "order." + text(selected), "F5F5FF")?
+            }
+        } else if retained {
             if tick == 0 {
                 if task == "compile" { dashboard(mut v, count, 0-1, 0-1) }
                 else {
@@ -288,14 +302,7 @@ fn main() {
             if task == "window_resize" { width = width - tick%16 * 10 }
             workspace(mut v, lines, task, tick)?
         } else {
-            hover = 0-1
-            if task == "hover" { hover = 2 + (tick+1)%2 }
-            if task == "scroll" {
-                if (tick+1)/4%2 == 0 { offset = offset + 10 }
-                else { offset = layout.subtract(offset, 10) }
-            }
-            if task == "click" { selected = tick % 17 }
-            dashboard(mut v, count, hover, selected)
+            dashboard(mut v, count, 0-1, 0-1)
         }
         built = micro.uiNanoseconds()
         if !retained || tick == 0 { layout.compute(v, width, height, mut f)? }
@@ -305,6 +312,15 @@ fn main() {
         if task == "project_panel_navigation" { offsets["pane.0.rows"] = tick % 500 * 19 }
         scene.compile(v, f, offsets, mut commands)?
         finish = micro.uiNanoseconds()
+        // Compare an updated frame with a fresh build before collecting samples.
+        if interaction && tick == 2 {
+            expected = stringVector()
+            dashboard(mut expected, count, 0-1, selected)
+            if expected.len != v.len { fail("retained row count") }
+            for i in 0..v.len {
+                if v[i] != expected[i] { fail("retained paint diverged at " + text(i)) }
+            }
+        }
         if task == "interactive" && (commands.len != (2*count+1)*scene.stride || scene.pick(v, commands, 10, 50, true) != "row.2") { fail("row pick order") }
         if commands.len == 0 || f[layout.w] != width || f[layout.h] != height { fail("invalid scene") }
         if task == "uniform" && f[layout.natural] != 24000000 { fail("invalid list extent") }

@@ -14,6 +14,7 @@ COMPONENTS = {
     "list": "desktop.list", "sections": "rowindex", "toast": "notice",
     "editor": "document", "keyboard": "keyboard", "motion": "motion",
     "window": "window", "services": "services", "typography": "textstyle",
+    "transfer": "transfer", "timers": "timers", "lines": "lines", "sprite": "desktop.sprite",
     "session": "session", "tasks": "tasks", "reactive": "reactive", "canvas": "path", "scene": "scene",
 }
 

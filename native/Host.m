@@ -21,7 +21,7 @@ vx_result VUIString(NSString *value) {
         [self.events.lastObject[1] isEqual:key]) [self.events removeLastObject];
     if (action == VUIResize && [self.events.lastObject.firstObject integerValue] == VUIResize) return;
     NSView *source = self.views[key];
-    BOOL bound = action <= VUISubmit || (action >= VUIScroll && action <= VUIWheel);
+    BOOL bound = action == VUIDrop || action <= VUISubmit || (action >= VUIScroll && action <= VUIWheel);
     if (source && bound && ![self allowed:source]) return;
     [self.events addObject:@[@(action), key, value, (bound && source) ? source : NSNull.null, @(clock_gettime_nsec_np(CLOCK_UPTIME_RAW))]];
 }
@@ -265,6 +265,16 @@ vx_result vx_ext_uiMount(const char *kind, const char *key, const char *parent, 
             ![(old[@"selected"] ?: @"") isEqual:(s[@"selected"] ?: @"")] ||
             ![(old[@"expanded"] ?: @"") isEqual:(s[@"expanded"] ?: @"")]) host.changedRoles++;
         host.styles[name] = s;
+        if ([view isKindOfClass:VUIGroup.class]) {
+            VUIGroup *group = (VUIGroup *)view;
+            BOOL accepts = [s[@"fileDrop"] boolValue] && !*disabled;
+            if (accepts != group.fileDrop) {
+                group.fileDrop = accepts;
+                group.incomingPaths = nil;
+                if (accepts) [group registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
+                else [group unregisterDraggedTypes];
+            }
+        }
         NSString *error = [host configure:view kind:role label:@(label) value:@(value)
                                      tint:@(tint) fill:@(fill) shortcut:@(shortcut) enabled:!*disabled];
         if (!error) error = VUIStyle(view, s, animate);
@@ -381,6 +391,7 @@ vx_count vx_ext_uiWait(void) {
                     NSArray *event = candidate.events.firstObject;
                     [candidate.events removeObjectAtIndex:0];
                     if (event[3] != NSNull.null && (candidate.views[event[1]] != event[3] || ![candidate allowed:event[3]])) continue;
+                    if ([event[0] integerValue] == VUIDrop && ![(VUIGroup *)event[3] canReceiveFiles]) continue;
                     host = candidate;
                     host.current = event;
                     break;
@@ -426,4 +437,5 @@ vx_result vx_ext_uiStage(const char *kind, const char *key, const char *parent, 
 }
 vx_result vx_ext_uiCommit(void) { vx_ext_uiPresent(); return vx_ok("",0); }
 uint64_t vx_ext_uiNanoseconds(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
+uint64_t vx_ext_uiThreadNanoseconds(void) { return clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID); }
 #endif

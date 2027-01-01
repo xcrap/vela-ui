@@ -29,6 +29,34 @@ class Engine(unittest.TestCase):
                 self.assertIn(name+'.vel', added)
             self.assertEqual(registry.install(['button','table'], path), [])
 
+    @unittest.skipUnless(platform.system() == 'Darwin', 'Core Text requires macOS')
+    def test_shaping_corpus(self):
+        with tempfile.TemporaryDirectory() as temp:
+            batch = Path(temp)/'batch'
+            subprocess.run([PACKAGE/'ui','build',PACKAGE/'desktop/line_test.vel','-o',batch],
+                           check=True, timeout=120)
+            subprocess.run([batch], check=True, timeout=30)
+            path = Path(temp)/'corpus'
+            subprocess.run([PACKAGE/'ui','build',PACKAGE/'desktop/shape_compare.vel','-o',path],
+                           check=True, timeout=120)
+            lines = subprocess.check_output([path], timeout=30).splitlines()
+        self.assertEqual(len(lines),45)
+        for i in range(0,45,3):
+            self.assertEqual(json.loads(lines[i]), [])
+            self.verify_runs(lines[i+1])
+            for run in json.loads(lines[i+2]):
+                self.assertLessEqual(run['lineStart']+run['lineLength'], 5)
+                self.assertEqual(len(run['glyphs']), len(run['positions']))
+
+    @unittest.skipUnless(platform.system() == 'Darwin', 'Core Text requires macOS')
+    def test_independent_glyphs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)/'glyphs'
+            subprocess.run(['clang','-O2','-fobjc-arc','-fmodules',PACKAGE/'tests/glyphs.m',
+                            '-framework','AppKit',
+                            '-framework','CoreText','-o',path], check=True, timeout=90)
+            subprocess.run([path], check=True, timeout=60)
+
     def test_stats(self):
         rows = [dict(frame=i, layoutMicros=i, mountMicros=i*1000, frameMicros=i*1001,
                      reusedLayout=i%2, liveBlocks=101-i) for i in range(1,101)]

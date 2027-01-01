@@ -1,0 +1,15 @@
+import desktop
+import window
+
+fn main() {
+    window.open("Images", 320, 160)?
+    v = stringVector()
+    desktop.row(mut v, "row", 0)
+    desktop.background(mut v, "FFFFFF")
+    bad = desktop.sprite(mut v, "broken", desktop.Sprite.Png, "a=b=", "Invalid", 160, 160)
+    if bad.ok || v.len != desktop.stride { fail("accepted malformed sprite") }
+    desktop.sprite(mut v, "wide", desktop.Sprite.Png, "iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAIAAADwyuo0AAAAEElEQVR4nGMQLIiDIwZkDgBYSgb5qatArwAAAABJRU5ErkJggg==", "Green banner", 160, 160)?
+    desktop.sprite(mut v, "tall", desktop.Sprite.Svg, "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2NCIgaGVpZ2h0PSIxMjgiPjxyZWN0IHdpZHRoPSI2NCIgaGVpZ2h0PSIxMjgiIGZpbGw9IiNDQjY0MTAiLz48L3N2Zz4=", "Orange flag", 160, 160)?
+    desktop.end(mut v)
+    window.next(v)?
+}

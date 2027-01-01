@@ -300,6 +300,10 @@
             image.contentTintColor = [s[@"multicolor"] boolValue] ? nil : (ink ?: NSColor.labelColor);
         } else if (self.styles[view.identifier][@"texture"]) {
             image.image = self.resources[value][@"image"];
+        } else if ([value hasPrefix:@"data:image/png;base64,"] || [value hasPrefix:@"data:image/svg+xml;base64,"]) {
+            NSString *encoded = [value substringFromIndex:NSMaxRange([value rangeOfString:@","])];
+            NSData *data = [[NSData alloc] initWithBase64EncodedString:encoded options:0];
+            image.image = data ? [[NSImage alloc] initWithData:data] : nil;
         } else image.image = [[NSImage alloc] initWithContentsOfFile:value];
         if (!image.image) return @"cannot load image or symbol";
     } else if ([kind isEqual:@"canvas"]) {

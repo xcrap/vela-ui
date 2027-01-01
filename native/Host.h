@@ -4,18 +4,22 @@
 // Matches desktop.Action. Events own their strings until Vela retrieves them.
 typedef NS_ENUM(NSUInteger, VUIAction) {
     VUIClick, VUIChange, VUISubmit, VUITimer, VUIResize, VUIClose, VUIScroll,
-    VUIDismiss, VUIMenu, VUIPointer, VUIDrag, VUIHover, VUIWheel, VUIKey, VUIFocus, VUIFile, VUIFrame, VUIRequestClose, VUIWake
+    VUIDismiss, VUIMenu, VUIPointer, VUIDrag, VUIHover, VUIWheel, VUIKey, VUIFocus, VUIFile, VUIFrame, VUIRequestClose, VUIWake, VUIDrop
 };
 
 @interface VUIShader : NSImageView
 @property NSString *diagnostic;
 - (NSString *)render:(NSString *)source;
 @end
-@interface VUIGroup : NSView
+@interface VUIGroup : NSView <NSDraggingDestination>
 @property NSGradient *gradient;
 @property NSTrackingArea *tracking;
 @property NSColor *highlight, *normal;
 @property BOOL inside;
+@property BOOL fileDrop;
+@property NSArray<NSString *> *incomingPaths;
+- (BOOL)canReceiveFiles;
+- (BOOL)receivePaths:(NSArray<NSString *> *)paths;
 @end
 
 @interface VUIHost : NSObject <NSApplicationDelegate, NSWindowDelegate, NSTextFieldDelegate, NSTextViewDelegate>

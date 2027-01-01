@@ -91,8 +91,12 @@ fn nextCached(v: stringVector, mut previous: stringVector, mut frames: vector) -
     if intrinsic(v) {
         clear(mut previous)
         measured(v)?
-    } else if layout.reusable(v, width(), height(), previous, frames) {
-        present(v, frames, true)?
+    } else if frames.len >= layout.stride && layout.reusable(v, frames[layout.w], frames[layout.h], previous, frames) {
+        w = width()
+        h = height()
+        same = frames[layout.w] == w && frames[layout.h] == h
+        if !same { layout.reflow(v, w, h, mut frames)? }
+        present(v, frames, same)?
     } else {
         layout.update(v, width(), height(), mut previous, mut frames)?
         mount(v, frames)?

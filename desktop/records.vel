@@ -1,0 +1,28 @@
+import desktop
+
+// Public: Length-prefixed UTF-8 fields can include colons and newlines.
+// Decode atomically. Each field length has at most eight decimal digits.
+fn pack(values: stringVector) -> string {
+    out = stringVector()
+    for s in values {
+        push(mut out, text(s.len) + ":" + s)
+    }
+    return joinText(out, "")
+}
+fn unpack(content: string, mut values: stringVector) -> Result {
+    at = 0
+    temp = stringVector()
+    while at < content.len {
+        begin = at
+        while at < content.len && content[at] >= '0' && content[at] <= '9' { at = at + 1 }
+        if at == begin || at - begin > 8 || at >= content.len || content[at] != ':' { return failure("invalid saved data") }
+        size = desktop.number(slice(content, begin, at)?)
+        at = at + 1
+        if size > content.len - at { return failure("incomplete saved data") }
+        push(mut temp, slice(content, at, at + size)?)
+        at = at + size
+    }
+    clear(mut values)
+    for item in temp { push(mut values, item) }
+    return success("")
+}

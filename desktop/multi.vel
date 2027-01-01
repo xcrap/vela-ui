@@ -6,6 +6,13 @@ fn draw(name: string, count: u64) -> Result {
     desktop.column(mut v, "root", 12, 16)
     desktop.title(mut v, "count", name + " · " + text(count), 20)
     desktop.button(mut v, "add", "Add one")
+    if name == "Inspector" {
+        desktop.shortcut(mut v, "i")
+        desktop.tooltip(mut v, "Add from Inspector  ⌘I")
+    } else {
+        desktop.shortcut(mut v, "return")
+        desktop.tooltip(mut v, "Add from Document  ↩")
+    }
     desktop.end(mut v)
     return window.show(v)
 }
@@ -24,7 +31,7 @@ fn main() {
         if e.action == desktop.Action.Close {
             if name == "tools" { toolsOpen = false }
             else { mainOpen = false }
-        } else if e.key == "add" { count = count + 1 }
+        } else if e.action == desktop.Action.Click && e.key == "add" { count = count + 1 }
         if mainOpen {
             window.select("main")?
             draw("Document", count)?

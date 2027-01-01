@@ -1,0 +1,20 @@
+import textstyle
+
+fn main() {
+    cache = stringVector()
+    plain = textstyle.prepare(140, 16, "")?
+    mono = textstyle.prepare(140, 16, "mono")?
+    one = textstyle.resolve(mut cache, plain, "Width")?
+    other = textstyle.resolve(mut cache, mono, "Width")?
+    if one == other || textstyle.resolve(mut cache, plain, "Width")? != one { fail("stale font") }
+    if textstyle.cached(mut cache, "Width", 140, 16)? != one { fail("stale shape") }
+    if textstyle.resolve(mut cache, mono, "Width")? != other { fail("cache format") }
+
+    for w in 0..5 {
+        for size in 0..3 {
+            print(textstyle.shape("", 80, 14)?)
+            print(textstyle.shape("AV To office 2.71 — 👨‍👩‍👦 café\nVela مرحبا\nこんにちは Vela אבג", 1+w*61, 11+size*5)?)
+            print(textstyle.shape("A\n\tB\n", 7+w*37, 17)?)
+        }
+    }
+}

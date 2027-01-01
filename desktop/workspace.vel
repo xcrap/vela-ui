@@ -442,11 +442,13 @@ fn toolbar(mut v: stringVector, q: table.Query, writer: u64, s: stories.Screen, 
     if small { desktop.end(mut v) }
 }
 
-fn author(mut v: stringVector, key: string, d: stories.Draft, p: theme.Palette) {
+fn author(mut v: stringVector, key: string, d: stories.Draft, p: theme.Palette, active: bool) {
     desktop.row(mut v, key + ".author", 7)
     desktop.clickable(mut v)
-    desktop.semantics(mut v, "AXButton", "Filter by " + stories.name(d.author))
-    desktop.tooltip(mut v, "Filter by " + stories.name(d.author))
+    prompt = "Filter by " + stories.name(d.author)
+    if active { prompt = "Clear author filter" }
+    desktop.semantics(mut v, "AXButton", prompt)
+    desktop.tooltip(mut v, prompt)
     animation.hoverWithin(mut v, p.wash)
     desktop.radius(mut v, 6)
     desktop.size(mut v, 155, 30)
@@ -475,8 +477,8 @@ fn statusBadge(mut v: stringVector, key: string, status: u64, p: theme.Palette) 
     kit.badge(mut v, key, stories.label(status), ink, fill)
 }
 
-fn cell(mut v: stringVector, column: u64, key: string, d: stories.Draft, p: theme.Palette) {
-    if column == 1 { author(mut v, key, d, p) }
+fn cell(mut v: stringVector, column: u64, key: string, d: stories.Draft, p: theme.Palette, writer: u64, status: u64) {
+    if column == 1 { author(mut v, key, d, p, writer != 0) }
     if column == 2 {
         desktop.row(mut v, key + ".topiccell", 0)
         desktop.size(mut v, 96, 24)
@@ -486,7 +488,14 @@ fn cell(mut v: stringVector, column: u64, key: string, d: stories.Draft, p: them
     }
     if column == 3 {
         desktop.row(mut v, key + ".statuscell", 0)
-        desktop.size(mut v, 110, 24)
+        desktop.size(mut v, 110, 32)
+        desktop.clickable(mut v)
+        prompt = "Filter by " + stories.label(d.status)
+        if status != 0 { prompt = "Clear status filter" }
+        desktop.semantics(mut v, "AXButton", prompt)
+        desktop.tooltip(mut v, prompt)
+        animation.hoverWithin(mut v, p.wash)
+        desktop.radius(mut v, 6)
         desktop.spacer(mut v, key + ".inset", 12, 0)
         statusBadge(mut v, key + ".status", d.status, p)
         desktop.end(mut v)
@@ -501,7 +510,7 @@ fn rowHeight(headline: string, width: u64) -> u64 {
     return 62
 }
 
-fn gridRow(mut v: stringVector, d: stories.Draft, s: stories.Screen, p: theme.Palette, checked: bool, width: u64) {
+fn gridRow(mut v: stringVector, d: stories.Draft, s: stories.Screen, p: theme.Palette, checked: bool, width: u64, writer: u64, status: u64) {
     small = width < 680
     key = "story." + text(d.id)
     scale = theme.density(s.compact)
@@ -558,14 +567,14 @@ fn gridRow(mut v: stringVector, d: stories.Draft, s: stories.Screen, p: theme.Pa
     for j in 1..4 {
         col = j
         if s.swapped && j < 3 { col = 3 - j }
-        if table.visible(s.mask, col) { cell(mut v, col, key, d, p) }
+        if table.visible(s.mask, col) { cell(mut v, col, key, d, p, writer, status) }
     }
     if !small { kit.iconButton(mut v, "open." + text(d.id), "Edit story", "chevron.right", p) }
     desktop.end(mut v)
     kit.rule(mut v, key + ".rule", p.rule, false)
 }
 
-fn header(mut v: stringVector, q: table.Query, s: stories.Screen, p: theme.Palette, count: u64, total: u64) {
+fn header(mut v: stringVector, q: table.Query, s: stories.Screen, p: theme.Palette, count: u64, total: u64, matches: u64, filtered: bool) {
     desktop.row(mut v, "headers", 6)
     desktop.background(mut v, p.sidebar)
     desktop.radius(mut v, 0)
@@ -577,7 +586,16 @@ fn header(mut v: stringVector, q: table.Query, s: stories.Screen, p: theme.Palet
     desktop.semantics(mut v, "AXCheckBox", "Select this page")
     desktop.size(mut v, 24, 24)
     if s.mask == 0 {
-        kit.type(mut v, "mobile.label", "Stories", 12, "medium", p.muted)
+        summary = text(matches) + " stories"
+        color = p.muted
+        if matches == 1 { summary = "1 story" }
+        if filtered {
+            color = p.active
+            summary = text(matches) + " results"
+            if matches == 1 { summary = "1 result" }
+        }
+        kit.type(mut v, "mobile.label", summary, 12, "medium", color)
+        desktop.semantics(mut v, "AXStaticText", summary)
         choices = "Oldest first\nLatest first\nTitle ↑\nTitle ↓\nAuthor ↑\nAuthor ↓\nTopic ↑\nTopic ↓\nStatus ↑\nStatus ↓"
         kit.dropdown(mut v, "sort.mobile", "Sort stories", choices, stories.orderIndex(q), p)
         desktop.size(mut v, 124, 30)
@@ -622,7 +640,7 @@ fn library(mut v: stringVector, s: stories.Screen, q: table.Query, writer: u64, 
     desktop.border(mut v, p.rule)
     desktop.radius(mut v, 10)
     desktop.style(mut v, "clip", "1")
-    header(mut v, q, s, p, selected, bounds.stop - bounds.start)
+    header(mut v, q, s, p, selected, bounds.stop - bounds.start, ids.len, stories.filtered(q, writer))
     kit.rule(mut v, "headers.rule", p.rule, false)
     desktop.scroll(mut v, "bodyList", 0, desktop.grow)
     if ids.len == 0 {
@@ -638,7 +656,7 @@ fn library(mut v: stringVector, s: stories.Screen, q: table.Query, writer: u64, 
     }
     for i in bounds.start..bounds.stop {
         id = ids[i]
-        gridRow(mut v, stories.read(rows, id), s, p, table.selected(selection, marks, text(id)), width)
+        gridRow(mut v, stories.read(rows, id), s, p, table.selected(selection, marks, text(id)), width, writer, q.filter)
     }
     desktop.end(mut v)
     desktop.end(mut v)

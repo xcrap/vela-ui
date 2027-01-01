@@ -123,6 +123,7 @@ CALL(uiFullscreen, (void), ())
 CALL(uiQuit, (void), ())
 CALL(uiLayoutStart, (void), ())
 uint64_t VUIBridge_uiNanoseconds(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
+uint64_t VUIBridge_uiThreadNanoseconds(void) { return clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID); }
 extern void vx_ext_uiBegin(uint64_t);
 static size_t used;
 void VUIBridge_uiBegin(uint64_t reuse) {
@@ -196,6 +197,21 @@ RESULT(uiValue, (void), ())
 NUMBER(uiClock, (void), ())
 NUMBER(uiReduced, (void), ())
 RESULT(uiUpload, (const char *key, uint64_t w, uint64_t h, const uint8_t *bytes, uint64_t count), (key, w, h, bytes, count))
-RESULT(uiService, (const char *op, const char *key, const char *value), (op, key, value))
+extern vx_result vx_ext_uiService(const char *, const char *, const char *);
+vx_result VUIBridge_uiService(const char *op, const char *key, const char *value) {
+    // Pure Core Text calls own all input and touch no host or mounted views.
+    // Keep them on the caller, including the thread-local paragraph cache.
+    if (!strncmp(op, "text.lines.", 11) || !strcmp(op, "text.shape") || !strcmp(op, "text.carets")) {
+        @autoreleasepool { return managed(VUITextOperation(@(op), @(key), @(value))); }
+    }
+    __block vx_result reply;
+    callMain(^{ reply = vx_ext_uiService(op, key, value); });
+    if (!strcmp(op, "text.register") && !reply.error) {
+        NSMutableDictionary *thread = NSThread.currentThread.threadDictionary;
+        [thread removeObjectForKey:@"vela.text.paragraph"];
+        [thread removeObjectForKey:@"vela.text.style"];
+    }
+    return managed(reply);
+}
 NUMBER(uiLabelWidth, (const char *role, const char *value, const char *options, uint64_t size), (role, value, options, size))
 #endif

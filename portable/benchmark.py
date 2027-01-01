@@ -77,6 +77,8 @@ def main():
     report = dict(machine=platform.machine(), platform=platform.system(), warmup=3, rows=[],
                   stages=['build_ns','layout_ns','display_list_ns','commands','extent'],
                   scope='Headless elapsed times. Text microbenchmarks call Core Text. Frame tests exclude font shaping, mounting and presentation.',
+                  dashboard='Refresh rebuilds the entire tree. Hover, scroll and click retain the validated layout and compile clipped commands after changing paint or offset.',
+                  picking='A y-axis index is constructed before timing repeated picks.',
                   comparable=False)
     errors = []
     with tempfile.TemporaryDirectory() as tmp:

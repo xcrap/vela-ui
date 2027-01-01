@@ -1,0 +1,46 @@
+import desktop
+import window
+
+// Public: Retain a batch of unwrapped labels on the application
+// thread. A successful begin must be paired with end. A batch owns every
+// returned line index. Use textstyle.shape for wrapping and portable hosts.
+struct Batch {
+    generation: u64
+}
+extern fn uiLineAdd(generation: u64, value: string) -> u64
+
+fn begin(size: u64, face: string) -> Result<Batch> {
+    if size == 0 || size > 256 { return failure("invalid line size") }
+    raw = window.uiService("text.lines.begin", text(size), face)?
+    generation = desktop.number(raw)
+    if generation == 0 { return failure("invalid line batch") }
+    return success(Batch(generation))
+}
+
+fn add(batch: Batch, value: string) -> Result<u64> {
+    id = uiLineAdd(batch.generation, value)
+    if id == 0 { return failure("expected an open batch and a single line") }
+    return success(id)
+}
+// Public: Replace the list of handles. Each input is shaped by the same
+// operation as add. On failure discard the partial output. The batch still
+// owns all lines and must be closed, including on failure.
+fn addAll(batch: Batch, labels: stringVector, mut ids: vector) -> Result {
+    clear(mut ids)
+    for label in labels {
+        id = uiLineAdd(batch.generation, label)
+        if id == 0 {
+            clear(mut ids)
+            return failure("expected an open batch and single-line labels")
+        }
+        push(mut ids, id)
+    }
+    return success("")
+}
+
+fn runs(batch: Batch, id: u64) -> Result {
+    return window.uiService("text.lines.runs", text(batch.generation), text(id))
+}
+fn end(batch: Batch) -> Result {
+    return window.uiService("text.lines.end", text(batch.generation), "")
+}

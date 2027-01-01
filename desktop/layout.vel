@@ -2,7 +2,7 @@ import desktop
 
 // One record per instruction. Parent and stop are offsets into frames.
 // Child positions are relative to the parent, including scroll documents.
-const stride = 17
+const stride = 18
 const parent = 0
 const stop = 1
 const width = 2
@@ -20,6 +20,10 @@ const h = 13
 const direction = 14
 const intrinsic = 15
 const ascent = 16
+// Solver selection after validation and bottom-up measurement.
+// 0 allows linear, 1 needs general constraints, 2 has all-flexible cells.
+const complex = 17
+const equalCells = 2
 
 fn less(a: u64, b: u64) -> u64 {
     if a < b { return a }
@@ -49,10 +53,12 @@ fn indexTree(v: stringVector, mut f: vector) -> Result {
     keys = dict()
     shortcuts = dict()
     open = vector()
-    for i in 0..(v.len / desktop.stride) {
+    // Reserve all frame records in a single contiguous append pass.
+    nodes = v.len / desktop.stride
+    for slot in 0..(nodes * stride) { push(mut f, 0) }
+    for i in 0..nodes {
         a = i * desktop.stride
-        b = f.len
-        for slot in 0..stride { push(mut f, 0) }
+        b = i * stride
         kind = v[a]
         key = v[a + desktop.id]
         f[b + stop] = b + stride
@@ -81,12 +87,17 @@ fn indexTree(v: stringVector, mut f: vector) -> Result {
             if value > desktop.grow { return failure("invalid size at " + key) }
             f[b + width + j] = value
         }
-        if v[a + desktop.reverse] == "" {
-            if b != 0 { f[b + direction] = f[f[b + parent] + direction] }
-        } else { f[b + direction] = dimension(v[a + desktop.reverse]) }
+        if b != 0 { f[b + direction] = f[f[b + parent] + direction] }
         for k in desktop.flex..desktop.stride {
             entry = v[a + k]
-            if entry != "" && !validDimension(entry) { return failure("invalid layout modifier at " + key) }
+            if entry.len == 0 { continue }
+            if k == desktop.flex && entry == "1" { continue }
+            value = dimension(entry)
+            if value > desktop.grow { return failure("invalid layout modifier at " + key) }
+            if k == desktop.reverse { f[b + direction] = value }
+            if k == desktop.spread { f[b+complex] = 1 }
+            if k == desktop.flex || k == desktop.alignX || k == desktop.alignY || k == desktop.rise ||
+               (k >= desktop.lowWidth && k <= desktop.highHeight) { f[f[b+parent]+complex] = 1 }
         }
         for axis in 0..2 {
             slot = a + desktop.lowWidth + axis * 2
@@ -95,7 +106,7 @@ fn indexTree(v: stringVector, mut f: vector) -> Result {
             }
         }
         weight = v[a + desktop.flex]
-        if weight == "" || dimension(weight) == 0 { return failure("zero weight at " + key) }
+        if weight == "" || (weight != "1" && dimension(weight) == 0) { return failure("zero weight at " + key) }
         if f[b + tracks] == 0 { return failure("expected at least one grid column at " + key) }
         shortcut = v[a + desktop.hotkey]
         if shortcut != "" {
@@ -169,21 +180,26 @@ fn measure(v: stringVector, mut f: vector, b: u64) {
     total = 0
     peak = 0
     across = 0
+    flexible = true
     baseline = 0
     descent = 0
     child = b + stride
     while child < f[b + stop] - stride {
         value = f[child + height]
         if value == 0 || value == desktop.grow { value = f[child + natural] }
-        value = constrain(v, child, desktop.lowHeight, value)
+        if f[b+complex] != 0 { value = constrain(v, child, desktop.lowHeight, value) }
+        else { value = less(value, desktop.grow) }
         total = total + value
         cell = f[child + width]
         if cell == 0 || cell == desktop.grow { cell = f[child + intrinsic] }
+        else { flexible = false }
         if kind == "row" { across = across + cell }
         else if cell > across { across = cell }
-        base = paddingAt(v, child, desktop.rise, 0)
-        if base > baseline { baseline = base }
-        if base != 0 && subtract(value, base) > descent { descent = subtract(value, base) }
+        if f[b+complex] != 0 {
+            base = paddingAt(v, child, desktop.rise, 0)
+            if base > baseline { baseline = base }
+            if base != 0 && subtract(value, base) > descent { descent = subtract(value, base) }
+        }
         if peak < value { peak = value }
         child = f[child + stop]
     }
@@ -200,6 +216,11 @@ fn measure(v: stringVector, mut f: vector, b: u64) {
     if paddingAt(v, b, desktop.fit, 0) != 0 {
         f[b + width] = constrain(v, b, desktop.lowWidth, less(across, desktop.grow - 1))
         if f[b + width] == 0 { f[b + width] = 1 }
+    }
+    if kind == "row" && flexible && f[b+complex] == 0 && f[b+direction] == 0 &&
+       v[a+desktop.insetX] == "" && v[a+desktop.insetY] == "" &&
+       v[a+desktop.padRight] == "" && v[a+desktop.padBottom] == "" {
+        f[b+complex] = equalCells
     }
     f[b + tallest] = peak
     rows = f[b + count]
@@ -218,7 +239,7 @@ fn measure(v: stringVector, mut f: vector, b: u64) {
 fn paddingAt(v: stringVector, b: u64, slot: u64, fallback: u64) -> u64 {
     value = v[b / stride * desktop.stride + slot]
     if value == "" { return fallback }
-    return desktop.number(value)
+    return dimension(value)
 }
 
 fn constrain(v: stringVector, b: u64, slot: u64, value: u64) -> u64 {
@@ -235,12 +256,102 @@ fn align(value: string, remaining: u64, fallback: u64) -> u64 {
     return fallback
 }
 
+// Validation has established unit weights, ordinary alignment and no size
+// limits. The same clipping and remainder rules as arrange apply. Keep all
+// positions relative so a translated subtree requires no further changes.
+fn linear(mut f: vector, b: u64, horizontal: bool, px: u64, py: u64, innerW: u64, innerH: u64) {
+    end = f[b+stop] - stride
+    g = f[b+gap]
+    space = innerH
+    if horizontal { space = innerW }
+    space = subtract(space, (f[b+count]-1)*g)
+    shares = 0
+    child = b + stride
+    while child < end {
+        size = f[child+width]
+        if !horizontal {
+            size = f[child+height]
+            if size == 0 { size = f[child+natural] }
+        }
+        if size == desktop.grow || (horizontal && size == 0) { shares = shares + 1 }
+        else { space = subtract(space, size) }
+        child = f[child+stop]
+    }
+    cursor = 0
+    child = b + stride
+    while child < end {
+        cw = f[child+width]
+        ch = f[child+height]
+        if ch == 0 { ch = f[child+natural] }
+        left = 0
+        top = 0
+        if horizontal {
+            if cw == 0 || cw == desktop.grow {
+                cw = space / shares
+                space = space - cw
+                shares = shares - 1
+            }
+            if ch == desktop.grow { ch = innerH }
+            left = less(cursor, innerW)
+            top = subtract(innerH, ch) / 2
+            cursor = cursor + cw + g
+        } else {
+            if cw == 0 || cw == desktop.grow { cw = innerW }
+            if ch == desktop.grow {
+                ch = space / shares
+                space = space - ch
+                shares = shares - 1
+            }
+            top = less(cursor, innerH)
+            cursor = cursor + ch + g
+        }
+        f[child+x] = px + left
+        f[child+y] = py + top
+        f[child+w] = less(cw, innerW-left)
+        f[child+h] = less(ch, innerH-top)
+        child = f[child+stop]
+    }
+}
+
+// A row with uniform padding and no fixed cells can reuse its measured
+// share count. Earlier children take the smaller widths, including when
+// the gap budget exceeds the available space.
+fn equalRow(mut f: vector, b: u64) {
+    n = f[b+count]
+    p = f[b+pad]
+    g = f[b+gap]
+    innerW = subtract(f[b+w], p+p)
+    innerH = subtract(f[b+h], p+p)
+    space = subtract(innerW, (n-1)*g)
+    small = space / n
+    split = n - space % n
+    child = b+stride
+    at = 0
+    for i in 0..n {
+        cw = small
+        if i >= split { cw = cw+1 }
+        ch = f[child+height]
+        if ch == 0 { ch = f[child+natural] }
+        if ch == desktop.grow || ch > innerH { ch = innerH }
+        f[child+x] = p+less(at, innerW)
+        f[child+y] = p+(innerH-ch)/2
+        f[child+w] = cw
+        f[child+h] = ch
+        at = at+cw+g
+        child = f[child+stop]
+    }
+}
+
 // Distribute rounding remainders among the remaining children. Once a
 // parent is exhausted, later children get empty bounds, never wrapped ones.
 fn arrange(v: stringVector, mut f: vector, b: u64) {
-    kind = kindAt(v, b)
     n = f[b + count]
     if n == 0 { return }
+    if f[b+complex] == equalCells {
+        equalRow(mut f, b)
+        return
+    }
+    kind = kindAt(v, b)
     px = paddingAt(v, b, desktop.insetX, f[b + pad])
     py = paddingAt(v, b, desktop.insetY, f[b + pad])
     right = paddingAt(v, b, desktop.padRight, px)
@@ -253,6 +364,10 @@ fn arrange(v: stringVector, mut f: vector, b: u64) {
         innerH = subtract(f[b + natural], py + bottom)
     }
     horizontal = kind == "row"
+    if f[b+complex] == 0 && !mirror && (horizontal || kind == "column" || kind == "scroll") {
+        linear(mut f, b, horizontal, px, py, innerW, innerH)
+        return
+    }
     remaining = innerH
     if horizontal { remaining = innerW }
     remaining = subtract(remaining, g * (n - 1))
@@ -397,6 +512,23 @@ fn compute(v: stringVector, windowWidth: u64, windowHeight: u64, mut frames: vec
     return success("")
 }
 
+// Public: Reallocate an unchanged, validated view on resize. Keep the
+// description and frames from compute together and use cached for edits.
+fn reflow(v: stringVector, widthNow: u64, heightNow: u64, mut frames: vector) -> Result {
+    if v.len == 0 || v.len % desktop.stride != 0 || frames.len != v.len / desktop.stride * stride || frames[stop] != frames.len {
+        return failure("expected matching layout")
+    }
+    if widthNow > desktop.grow || heightNow > desktop.grow { return failure("invalid viewport size") }
+    if widthNow == frames[w] && heightNow == frames[h] { return success("") }
+    frames[w] = widthNow
+    frames[h] = heightNow
+    for j in 0..(frames.len / stride) {
+        b = j * stride
+        if frames[b+count] != 0 { arrange(v, mut frames, b) }
+    }
+    return success("")
+}
+
 // Public: A fast path for updates that leave geometry and validation intact.
 // A choice list and its active index are part of validation. Ordinary labels
 // have explicit heights, so their contents cannot change the measured frame.
@@ -475,7 +607,9 @@ fn update(v: stringVector, widthNow: u64, heightNow: u64, mut previous: stringVe
 }
 
 fn cached(v: stringVector, widthNow: u64, heightNow: u64, mut previous: stringVector, mut frames: vector) -> Result {
-    if reusable(v, widthNow, heightNow, previous, frames) { return success("") }
+    if frames.len >= stride && reusable(v, frames[w], frames[h], previous, frames) {
+        return reflow(v, widthNow, heightNow, mut frames)
+    }
     update(v, widthNow, heightNow, mut previous, mut frames)?
     return success("")
 }

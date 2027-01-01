@@ -1,4 +1,5 @@
 """Optional native Qt host. Drive a local Vela model through its framed event stream."""
+import base64
 import json
 import os
 import subprocess
@@ -321,6 +322,22 @@ class Surface(W.QWidget):
                 widget.setCheckState({'-1':C.Qt.PartiallyChecked,'1':C.Qt.Checked}.get(value,C.Qt.Unchecked))
             elif isinstance(widget, W.QRadioButton):
                 widget.setChecked(value == '1')
+        elif kind == 'image':
+            widget.clear()
+            widget.setAlignment(C.Qt.AlignCenter)
+            pixmap = G.QPixmap()
+            if value.startswith(('data:image/png;base64,', 'data:image/svg+xml;base64,')):
+                if widget.property('source') != value:
+                    data = base64.b64decode(value.partition(',')[2], validate=True)
+                    if not pixmap.loadFromData(data):
+                        raise ValueError('cannot decode sprite')
+                    widget.setProperty('source', value)
+                    widget.sourcePixmap = pixmap
+                pixmap = widget.sourcePixmap
+                if not widget.size().isEmpty():
+                    widget.setPixmap(pixmap.scaled(widget.size(), C.Qt.KeepAspectRatio, C.Qt.SmoothTransformation))
+            else:
+                widget.setText(title)
         elif isinstance(widget, W.QLabel):
             widget.setText(title)
             widget.setWordWrap('lines' in s)

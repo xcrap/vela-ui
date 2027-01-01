@@ -115,7 +115,7 @@ function create(n) {
   const {kind,key}=n
   const tag=({button:'button',primary:'button',action:'button',menu:'button',segments:'div',
     select:'button',choice:'button',editor:'textarea',field:'input',password:'input',search:'input',slider:'input',
-    checkbox:'label',toggle:'label',radio:'label',canvas:'canvas',progress:'progress',spinner:'progress',meter:'meter'})[kind] ||
+    checkbox:'label',toggle:'label',radio:'label',image:'img',canvas:'canvas',progress:'progress',spinner:'progress',meter:'meter'})[kind] ||
     (n.style.click?'button':'div')
   const el=document.createElement(tag)
   el.className='node'; el.dataset.key=key; el.dataset.kind=kind
@@ -151,7 +151,7 @@ function create(n) {
 // Only skip patches to passive leaves. Form controls can have live platform
 // state that diverges from the model while the user is editing them.
 function patch(el,n) {
-  if(['label','caption','canvas','type','title','divider','space','icon'].includes(n.kind)){
+  if(['label','caption','canvas','type','title','divider','space','icon','image'].includes(n.kind)){
     const key=JSON.stringify(n)
     const environment=state.theme+'|'+devicePixelRatio+'|'+reduced()
     if(el.lastNode===key && el.environment===environment)return
@@ -261,6 +261,13 @@ function update(el,n) {
       break
     case 'METER':case 'PROGRESS':
       el.max=100;if(kind!=='spinner') el.value=value
+      break
+    case 'IMG':
+      el.alt=text
+      el.style.objectFit='contain'
+      if(/^data:image\/(png|svg\+xml);base64,/.test(value)){
+        if(el.getAttribute('src')!==value)el.src=value
+      }else el.removeAttribute('src')
       break
     case 'CANVAS':draw(el,n);break
     case 'DIV':

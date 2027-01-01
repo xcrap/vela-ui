@@ -45,6 +45,11 @@ def font_for(size, face):
 def text_service(op, key, value):
     from PySide6 import QtGui as G
     from PySide6.QtCore import Qt
+    if op == 'text.register':
+        if G.QFontDatabase.addApplicationFont(value) < 0:
+            raise ValueError('cannot register font')
+        font_for.cache_clear()
+        return ''
     arg, _, face = key.partition(' ')
     size = int(arg)
     if op == 'text.prefix':
@@ -54,7 +59,10 @@ def text_service(op, key, value):
             if n == size:
                 return value.encode('utf-16-le')[:2*end].decode('utf-16-le')
         return value
-    font, metrics = font_for(size, '' if op in ('text.trim', 'text.wrap', 'text.shape', 'text.carets') else face)
+    style = '' if op in ('text.trim', 'text.wrap', 'text.carets') else face
+    if op == 'text.shape':
+        face, _, style = face.partition(' ')
+    font, metrics = font_for(size, style)
     if op == 'text.ascent':
         return str(math.ceil(metrics.ascent()))
     if op == 'text.trim':

@@ -3,7 +3,7 @@
 import scan
 
 enum Theme { System, Light, Dark }
-enum Action { Click, Change, Submit, Timer, Resize, Close, Scroll, Dismiss, Menu, Pointer, Drag, Hover, Wheel, Key, Focus, File, Frame, RequestClose, Wake }
+enum Action { Click, Change, Submit, Timer, Resize, Close, Scroll, Dismiss, Menu, Pointer, Drag, Hover, Wheel, Key, Focus, File, Frame, RequestClose, Wake, Drop }
 
 struct Event {
     action: Action
@@ -145,6 +145,25 @@ fn icon(mut v: stringVector, key: string, symbol: string, description: string, p
 fn image(mut v: stringVector, key: string, path: string, description: string, w: u64, h: u64) {
     node(mut v, "image", key, description, path, w, h)
 }
+// Public: Self-contained PNG and SVG assets preserve their aspect ratio
+// and are centered in the image box. Pass raw base64 without a URL prefix.
+enum Sprite { Png, Svg }
+fn sprite(mut v: stringVector, key: string, format: Sprite, encoded: string, description: string, w: u64, h: u64) -> Result {
+    if encoded.len == 0 || encoded.len % 4 != 0 || description == "" { return failure("invalid sprite") }
+    padding = 0
+    for c in encoded {
+        if c == '=' { padding = padding + 1
+            if padding > 2 { return failure("invalid base64 padding") }
+        } else if padding != 0 || !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '+' || c == '/') {
+            return failure("invalid base64 image")
+        }
+    }
+    prefix = "data:image/png;base64,"
+    if format == Sprite.Svg { prefix = "data:image/svg+xml;base64," }
+    image(mut v, key, prefix + encoded, description, w, h)
+    return success("")
+}
+
 fn button(mut v: stringVector, key: string, title: string) { node(mut v, "button", key, title, "", 0, 32) }
 fn primary(mut v: stringVector, key: string, title: string) { node(mut v, "primary", key, title, "", 0, 32) }
 

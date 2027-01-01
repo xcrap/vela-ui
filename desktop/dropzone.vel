@@ -1,0 +1,32 @@
+import desktop
+import window
+import transfer
+
+fn main() {
+    window.open("Drop files", 400, 180)?
+    paths = stringVector()
+    while true {
+        v = stringVector()
+        desktop.column(mut v, "root", 10, 20)
+        desktop.column(mut v, "inbox", 5, 16)
+        desktop.size(mut v, 0, desktop.grow)
+        transfer.receiveFiles(mut v)
+        desktop.background(mut v, "F1F5F9")
+        desktop.radius(mut v, 10)
+        desktop.title(mut v, "count", "Files received · " + text(paths.len), 18)
+        desktop.foreground(mut v, "172033")
+        message = "Drop files here to see their paths."
+        if paths.len > 0 { message = paths[paths.len - 1] }
+        desktop.label(mut v, "last", message)
+        desktop.foreground(mut v, "40526B")
+        desktop.caption(mut v, "privacy", "This example never opens a file.")
+        desktop.foreground(mut v, "52637A")
+        desktop.end(mut v)
+        desktop.end(mut v)
+        event = window.next(v)?
+        if event.action == desktop.Action.Close { break }
+        if event.action == desktop.Action.Drop && event.key == "inbox" {
+            transfer.dropped(event, mut paths)?
+        }
+    }
+}

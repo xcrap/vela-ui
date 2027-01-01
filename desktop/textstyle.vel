@@ -34,8 +34,40 @@ fn fit(mut v: stringVector, value: string, size: u64, face: string) -> Result {
 // Public: Resolve fallback fonts and bidirectional runs before mounting a
 // label. Line ranges are UTF-16 offsets. Positions are relative to the box.
 fn shape(value: string, width: u64, size: u64) -> Result {
+    return shapeFont(value, width, size, "")
+}
+
+// Public: Register a local font for this process. Use a fresh cache after
+// loading fonts. Faces use the same names as desktop.font, including family:.
+fn register(path: string) -> Result {
+    if path == "" { return failure("expected font file") }
+    return window.uiService("text.register", "", path)
+}
+
+// Public: Prepare a reusable style once when shaping a series of labels.
+struct Style {
+    key: string
+}
+fn prepare(width: u64, size: u64, face: string) -> Result<Style> {
     if width == 0 || size == 0 || size > 256 { return failure("invalid shaping dimensions") }
-    return window.uiService("text.shape", text(size) + " " + text(width), value)
+    key = text(size) + " " + text(width)
+    if face != "" { key = key + " " + face }
+    return success(Style(key))
+}
+
+fn shapeFont(value: string, width: u64, size: u64, face: string) -> Result {
+    style = prepare(width, size, face)?
+    return window.uiService("text.shape", style.key, value)
+}
+
+fn resolve(mut cache: stringVector, style: Style, value: string) -> Result {
+    if cache.len == 3 && cache[0] == value && cache[1] == style.key { return success(cache[2]) }
+    result = window.uiService("text.shape", style.key, value)?
+    clear(mut cache)
+    push(mut cache, value)
+    push(mut cache, style.key)
+    push(mut cache, result)
+    return success(result)
 }
 
 // Public: A caller-owned single-paragraph cache. Discard it when changing

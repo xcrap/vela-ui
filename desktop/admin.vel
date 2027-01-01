@@ -176,12 +176,19 @@ fn main() {
                 intent = messages.App.New
             }
         }
-        if contains(key, ".author") {
+        if contains(key, ".author") || contains(key, ".statuscell") {
             for j in bounds.start..bounds.stop {
                 id = ids[j]
                 if key == "story." + text(id) + ".author" {
                     key = "writer"
                     e.number = desktop.number(rows[id * stories.fields + stories.author]) + 1
+                    if writer == e.number { e.number = 0 }
+                    break
+                }
+                if key == "story." + text(id) + ".statuscell" {
+                    key = "filter"
+                    e.number = desktop.number(rows[id * stories.fields + stories.status]) + 1
+                    if q.filter == e.number { e.number = 0 }
                     break
                 }
             }

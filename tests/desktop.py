@@ -89,6 +89,10 @@ class Portable(unittest.TestCase):
             self.assertEqual(nodes["story.19.title"]["title"], "Lagoa 🌊: north")
             self.assertEqual(nodes["story.19.details"]["parent"], "edit.19")
 
+    def test_engine(self):
+        for module in ('engine_test', 'transfer_test'):
+            run(ROOT/'vela', 'run', DESKTOP/(module+'.vel'))
+
     def test_vela(self):
         output = run(ROOT / "vela", "run", DESKTOP / "desktop_test.vel")
         self.assertIn("layout, input and motion passed", output.stdout)
@@ -101,7 +105,7 @@ class Native(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
         cls.folder = Path(tmp.name)
-        for app in ("counter", "checklist", "gallery", "list", "admin", "widgets", "gpu", "multi", "sections", "catalog", "console", "vt"):
+        for app in ("dropzone", "sprites", "counter", "checklist", "gallery", "list", "admin", "widgets", "gpu", "multi", "sections", "catalog", "console", "vt"):
             run(UI, "build", DESKTOP / (app + ".vel"), "-o", cls.folder / app)
 
     def replay(self, app, steps, error=None):
@@ -119,6 +123,21 @@ class Native(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertTrue(png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
             return json.loads(tree.read_text(encoding="utf-8"))
+
+    def test_file_drop(self):
+        tree = self.replay("dropzone", [{"key":"inbox", "files":["/tmp/Pico\n2026.jpg","/tmp/海:2.png"]}])
+        self.assertEqual(tree["count"]["label"], "Files received · 2")
+        self.assertEqual(tree["last"]["label"], "/tmp/海:2.png")
+        for paths in ([], ["relative"], ["/tmp/test", 4], ["/tmp/invalid\x00"]):
+            self.replay("dropzone", [{"key":"inbox", "files":paths}], "invalid file drop")
+        self.replay("dropzone", [{"key":"root", "files":["/tmp/a"]}], "invalid file drop")
+
+    def test_fitted_images(self):
+        tree = self.replay("sprites", [])
+        for key, label in (("wide", "Green banner"), ("tall", "Orange flag")):
+            self.assertEqual(tree[key]["role"], "AXImage")
+            self.assertEqual(tree[key]["label"], label)
+            self.assertEqual(tree[key]["frame"][2:], [160, 160])
 
     def test_counter_and_resize(self):
         tree = self.replay("counter", [{"key": "add"}, {"key": "add"}, {"width": 500, "height": 240}])
@@ -604,15 +623,19 @@ class Native(unittest.TestCase):
         self.assertEqual(tree["curve"]["dropped"], 0)
         self.assertEqual(tree["status.detail"]["value"], "drag 400 20")
 
-    def test_surfaces(self):
+    def test_window_routing(self):
         tape = self.folder / "pair.json"
-        tape.write_text('[{"key":"add","window":"tools"},{"key":"add","window":"main"}]')
+        tape.write_text(json.dumps([
+            {"key":"add","window":"tools"}, {"key":"add","window":"main"},
+            {"shortcut":"i","window":"tools"}, {"shortcut":"return","window":"main"}]))
         run(self.folder / "multi", "--snapshot", self.folder / "pair.png", "--inspect",
             self.folder / "pair-tree.json", "--replay", tape)
         main = json.loads((self.folder / "pair-tree.json").read_text())
         panel = json.loads((self.folder / "pair-tree.window-2.json").read_text())
-        self.assertEqual(main["count"]["value"], "Document · 2")
-        self.assertEqual(panel["count"]["value"], "Inspector · 2")
+        self.assertEqual(main["count"]["value"], "Document · 4")
+        self.assertEqual(panel["count"]["value"], "Inspector · 4")
+
+    def test_surfaces(self):
         first = self.folder / "first.png"
         result = run(self.folder / "gpu", "--snapshot", first, check=False)
         if "Metal unavailable" in result.stderr:

@@ -118,6 +118,11 @@
     if (![self allowed:view]) return @"blocked by modal";
     if ([view isKindOfClass:NSControl.class] && ![(NSControl *)view isEnabled])
         return [@"disabled control: " stringByAppendingString:key];
+    if (step[@"files"]) {
+        if (![view isKindOfClass:VUIGroup.class] || ![(VUIGroup *)view receivePaths:step[@"files"]])
+            return @"invalid file drop";
+        return nil;
+    }
     if (step[@"preedit"] || step[@"commit"]) {
         if (![@[@"editor",@"field",@"search"] containsObject:kind]) return @"expected editable text";
         NSString *text = step[@"preedit"] ?: step[@"commit"];

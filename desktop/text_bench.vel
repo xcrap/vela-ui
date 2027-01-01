@@ -1,0 +1,29 @@
+import lines
+import textstyle
+
+extern fn uiThreadNanoseconds() -> u64
+
+fn main() {
+    textstyle.register("IBMPlexSans-Regular.ttf")?
+    batch = lines.begin(16, "family:IBM Plex Sans")?
+    for mode in 0..2 {
+        kind = "cold"
+        if mode == 1 { kind = "warm" }
+        for step in 0..24 {
+            input = stringVector()
+            for k in 0..64 {
+                id = 1000000000 + (step*64+k)*7919
+                if mode == 1 { id = 1234567890 }
+                push(mut input, text(id))
+            }
+            start = uiThreadNanoseconds()
+            output = vector(input.len)
+            lines.addAll(batch, input, mut output)?
+            spent = uiThreadNanoseconds() - start
+            // The runner checks every glyph ID and x coordinate outside timing.
+            for line in output { print("RUN " + lines.runs(batch, line)?) }
+            print("TEXT " + kind + " " + text(step) + " 64 " + text(spent))
+        }
+    }
+    lines.end(batch)?
+}

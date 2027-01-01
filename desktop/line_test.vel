@@ -1,0 +1,61 @@
+import lines
+import textstyle
+
+fn compare(face: string, value: string) -> Result {
+    batch = lines.begin(16, face)?
+    first = lines.add(batch, value)?
+    lines.add(batch, "next")?
+    actual = lines.runs(batch, first)?
+    lines.end(batch)?
+    if actual != textstyle.shapeFont(value, 16384, 16, face)? {
+        return failure("different glyphs or positions in " + face + " for " + value)
+    }
+    return success("")
+}
+
+fn main() {
+    batch = lines.begin(16, "")?
+    busy = lines.begin(14, "mono")
+    if busy.ok { fail("nested batch replaced active lines") }
+    value = "AV é 👨‍👩‍👦 日本 مرحبا"
+    first = lines.add(batch, value)?
+    if first != lines.add(batch, value)? { fail("duplicate line") }
+    other = lines.add(batch, "Vela")?
+    if first == other { fail("aliased lines") }
+    if lines.runs(batch, first)? != textstyle.shape(value, 4096, 16)? { fail("different glyphs") }
+    labels = stringVector()
+    push(mut labels, "first")
+    push(mut labels, "last")
+    ids = vector()
+    lines.addAll(batch, labels, mut ids)?
+    if ids.len != 2 || lines.runs(batch, ids[1])? != textstyle.shape("last", 1024, 16)? { fail("wrong label order") }
+    push(mut labels, "bad\nline")
+    invalid = lines.addAll(batch, labels, mut ids)
+    if invalid.ok || ids.len != 0 { fail("partial batch") }
+    bad = lines.add(batch, "two\nlines")
+    if bad.ok { fail("expected single line") }
+    lines.end(batch)?
+    fresh = lines.begin(12, "bold")?
+    lines.add(fresh, value)?
+    stale = lines.runs(batch, first)
+    late = lines.add(batch, value)
+    if stale.ok || late.ok { fail("stale line batch") }
+    lines.end(fresh)?
+    checks = stringVector()
+    push(mut checks, "AVATAR office ffi")
+    push(mut checks, "AVMdfi1123")
+    push(mut checks, "9780306406157")
+    push(mut checks, "ΑΒΓmixed é")
+    long = ""
+    for i in 0..257 { long = long + "M" }
+    push(mut checks, long)
+    for check in checks {
+        compare("family:Georgia", check)?
+        compare("family:Helvetica", check)?
+    }
+    if arg(1) != "" {
+        textstyle.register(arg(1))?
+        for check in checks { compare("family:IBM Plex Sans", check)? }
+    }
+    print("Line ownership and mixed-script shaping passed")
+}

@@ -160,6 +160,14 @@ fn heading(mut v: stringVector, key: string, label: string, column: u64, q: Quer
         else { title = label + "  ↑" }
     }
     kit.action(mut v, key, title, "", kit.Style.Subtle, p)
+    hint = "Sort by " + label + " ascending"
+    if q.column == column {
+        desktop.foreground(mut v, p.active)
+        desktop.background(mut v, p.wash)
+        if !q.descending { hint = "Sort by " + label + " descending" }
+    }
+    desktop.tooltip(mut v, hint)
+    desktop.semantics(mut v, "AXButton", hint)
     desktop.font(mut v, 12, "medium")
     desktop.style(mut v, "text", "left")
     desktop.size(mut v, w, 30)
