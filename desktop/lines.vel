@@ -27,11 +27,18 @@ fn add(batch: Batch, value: string) -> Result<u64> {
 // owns all lines and must be closed, including on failure.
 fn addAll(batch: Batch, labels: stringVector, mut ids: vector) -> Result {
     clear(mut ids)
+    // A batch cannot close or change styles during this synchronous loop.
+    // Reuse a handle only after the native host accepted the first label.
+    prior = ""
+    id = 0
     for label in labels {
-        id = uiLineAdd(batch.generation, label)
-        if id == 0 {
-            clear(mut ids)
-            return failure("expected an open batch and single-line labels")
+        if id == 0 || label != prior {
+            id = uiLineAdd(batch.generation, label)
+            if id == 0 {
+                clear(mut ids)
+                return failure("expected an open batch and single-line labels")
+            }
+            prior = label
         }
         push(mut ids, id)
     }

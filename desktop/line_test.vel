@@ -29,6 +29,15 @@ fn main() {
     ids = vector()
     lines.addAll(batch, labels, mut ids)?
     if ids.len != 2 || lines.runs(batch, ids[1])? != textstyle.shape("last", 1024, 16)? { fail("wrong label order") }
+    push(mut labels, "last")
+    push(mut labels, "first")
+    push(mut labels, "")
+    push(mut labels, "")
+    lines.addAll(batch, labels, mut ids)?
+    if ids.len != 6 || ids[1] != ids[2] || ids[4] != ids[5] || ids[2] == ids[3] || ids[3] == ids[4] {
+        fail("adjacent duplicate labels")
+    }
+    if lines.runs(batch, ids[3])? != textstyle.shape("first", 1024, 16)? { fail("nonadjacent repeat") }
     push(mut labels, "bad\nline")
     invalid = lines.addAll(batch, labels, mut ids)
     if invalid.ok || ids.len != 0 { fail("partial batch") }
@@ -40,6 +49,11 @@ fn main() {
     stale = lines.runs(batch, first)
     late = lines.add(batch, value)
     if stale.ok || late.ok { fail("stale line batch") }
+    clear(mut labels)
+    push(mut labels, "")
+    push(mut labels, "")
+    closed = lines.addAll(batch, labels, mut ids)
+    if closed.ok || ids.len != 0 { fail("empty label bypassed closed batch check") }
     lines.end(fresh)?
     checks = stringVector()
     push(mut checks, "AVATAR office ffi")
