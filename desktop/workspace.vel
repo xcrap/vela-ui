@@ -457,6 +457,14 @@ fn profile(mut v: stringVector, key: string, id: u64, size: u64) {
     kit.avatar(mut v, key + ".avatar", stories.initials(id), ink, color, size)
 }
 
+fn statusBadge(mut v: stringVector, key: string, status: u64, p: theme.Palette) {
+    ink = theme.status(p, status == 1, false)
+    fill = theme.status(p, status == 1, true)
+    if status == 2 { ink = p.muted
+        fill = p.sidebar }
+    kit.badge(mut v, key, stories.label(status), ink, fill)
+}
+
 fn cell(mut v: stringVector, column: u64, key: string, d: stories.Draft, p: theme.Palette) {
     if column == 1 { author(mut v, key, d, p) }
     if column == 2 {
@@ -470,11 +478,7 @@ fn cell(mut v: stringVector, column: u64, key: string, d: stories.Draft, p: them
         desktop.row(mut v, key + ".statuscell", 0)
         desktop.size(mut v, 110, 24)
         desktop.spacer(mut v, key + ".inset", 12, 0)
-        ink = theme.status(p, d.status == 1, false)
-        fill = theme.status(p, d.status == 1, true)
-        if d.status == 2 { ink = p.muted
-            fill = p.sidebar }
-        kit.badge(mut v, key + ".status", stories.label(d.status), ink, fill)
+        statusBadge(mut v, key + ".status", d.status, p)
         desktop.end(mut v)
     }
 }
@@ -669,6 +673,27 @@ fn headlineLines(title: string, width: u64) -> u64 {
     return lines
 }
 
+// Keep the draft summary outside the scrolling content in both editor modes.
+fn draftSummary(mut v: stringVector, words: u64, dirty: bool, p: theme.Palette) {
+    desktop.row(mut v, "draft.summary", 10)
+    label = text(words) + " words"
+    if words == 1 { label = "1 word" }
+    kit.type(mut v, "word.count", label, 12, "digits", p.muted)
+    desktop.size(mut v, label.len * 8, 23)
+    if words > 0 {
+        kit.rule(mut v, "draft.divider", p.rule, true)
+        desktop.size(mut v, 1, 14)
+        minutes = (words + 199) / 200
+        kit.type(mut v, "read.time", text(minutes) + " min read", 12, "digits", p.muted)
+        desktop.tooltip(mut v, "Estimated at 200 words per minute")
+    } else { desktop.spacer(mut v, "draft.space", 0, 1) }
+    if dirty {
+        kit.badge(mut v, "dirty", "Unsaved", theme.status(p, true, false), theme.status(p, true, true))
+        desktop.size(mut v, 72, 23)
+    }
+    desktop.end(mut v)
+}
+
 fn dialog(mut v: stringVector, s: stories.Screen, d: stories.Draft, p: theme.Palette, rows: stringVector, selected: u64, width: u64) {
     if s.panel == stories.Panel.Edit {
         title = "Edit story"
@@ -700,17 +725,7 @@ fn dialog(mut v: stringVector, s: stories.Screen, d: stories.Draft, p: theme.Pal
             desktop.size(mut v, 0, 36)
             desktop.end(mut v)
             desktop.column(mut v, "copy.group", 6, 0)
-            desktop.row(mut v, "copy.head", 0)
             kit.type(mut v, "copy.label", "Story text", 13, "medium", p.ink)
-            if stories.unsaved(rows, d) {
-                kit.type(mut v, "dirty", "Unsaved", 12, "medium", theme.status(p, true, false))
-                desktop.style(mut v, "text", "right")
-                desktop.size(mut v, 64, 20)
-            }
-            kit.type(mut v, "word.count", stories.words(d.body), 12, "digits", p.muted)
-            desktop.size(mut v, 88, 20)
-            desktop.style(mut v, "text", "right")
-            desktop.end(mut v)
             desktop.column(mut v, "body.border", 0, 2)
             desktop.border(mut v, p.rule)
             desktop.radius(mut v, 7)
@@ -723,16 +738,21 @@ fn dialog(mut v: stringVector, s: stories.Screen, d: stories.Draft, p: theme.Pal
             desktop.scroll(mut v, "preview", 12, desktop.grow)
             desktop.canvas(mut v, "preview.cover", "Story cover", cover(d.id), 150)
             desktop.radius(mut v, 9)
-            name = d.title
-            if error != "" { name = "Untitled story" }
-            available = 422
-            if width < 462 { available = width - 40 }
-            lines = headlineLines(name, available)
-            kit.type(mut v, "preview.heading", name, 21, "bold", p.ink)
-            desktop.wrap(mut v, 0)
-            desktop.tooltip(mut v, name)
-            desktop.size(mut v, 0, lines * 29)
+            if error != "" {
+                kit.action(mut v, "preview.addTitle", "Add a title to save", "pencil", kit.Style.Selected, p)
+            } else {
+                available = 422
+                if width < 462 { available = width - 40 }
+                lines = headlineLines(d.title, available)
+                kit.type(mut v, "preview.heading", d.title, 21, "bold", p.ink)
+                desktop.wrap(mut v, 0)
+                desktop.tooltip(mut v, d.title)
+                desktop.size(mut v, 0, lines * 29)
+            }
+            desktop.row(mut v, "preview.meta", 8)
             kit.type(mut v, "preview.byline", stories.name(d.author) + "   ·   " + stories.category(d.topic), 14, "medium", p.active)
+            statusBadge(mut v, "preview.status", d.status, p)
+            desktop.end(mut v)
             kit.rule(mut v, "preview.rule", p.rule, false)
             copy = d.body
             if copy == "" { copy = "Write your first paragraph in the editor." }
@@ -741,6 +761,7 @@ fn dialog(mut v: stringVector, s: stories.Screen, d: stories.Draft, p: theme.Pal
             desktop.style(mut v, "reading", "1")
             desktop.end(mut v)
         }
+        draftSummary(mut v, stories.wordCount(d.body), stories.unsaved(rows, d), p)
         buttons(mut v, "Save story", "s", error != "", p)
     } else if s.panel == stories.Panel.Discard {
         kit.overlay(mut v, "dialog", "Discard changes?", 404, false, p)

@@ -222,6 +222,8 @@ class Surface(W.QWidget):
 
     def patch(self, widget, n):
         s, kind, value, title = n['style'], n['kind'], n['value'], n['title']
+        article = (kind == 'editor' and n['disabled'] and s.get('reading')
+                   and isinstance(self.nodes.get(n['parent']), W.QScrollArea))
         if sys.platform != 'darwin' and kind == 'action' and n['shortcut']:
             title = title.replace('⌘', 'Ctrl+')
         if 'modal' in s:
@@ -256,6 +258,7 @@ class Surface(W.QWidget):
             if kind != 'password' and widget.text() != value:
                 widget.setText(value)
         elif isinstance(widget, W.QPlainTextEdit):
+            widget.setVerticalScrollBarPolicy(C.Qt.ScrollBarAlwaysOff if article else C.Qt.ScrollBarAsNeeded)
             if widget.toPlainText() != value:
                 widget.setPlainText(value)
         elif isinstance(widget, W.QComboBox):
@@ -279,6 +282,8 @@ class Surface(W.QWidget):
         bg = color(n['fill'], {'primary':'#126856','divider':'#849099'}.get(kind, 'transparent'))
         edge = color(s.get('border',''), '#ABB5BE' if kind in ('field','search','select','segments','editor','button') else 'transparent')
         font = int(s.get('points',value if kind == 'title' else 14))
+        if s.get('reading'):
+            edge, font = 'transparent', 16
         corner = int(s.get('radius','0'))
         weight = 700 if s.get('face') == 'bold' or kind == 'title' else 500
         align = 'text-align:left;padding-left:8px;' if s.get('text') == 'left' else ''
@@ -301,6 +306,18 @@ class Surface(W.QWidget):
         if isinstance(widget, W.QCheckBox):
             widget.setStyleSheet(widget.styleSheet() + ' QCheckBox::indicator{width:14px;height:14px;border:1px solid #9cacba;border-radius:4px;} QCheckBox::indicator:checked,QCheckBox::indicator:indeterminate{background:#126856;}')
         widget.show()
+        if article:
+            # QPlainTextDocumentLayout reports line counts for the document
+            # but pixel heights for individual wrapped blocks.
+            doc = widget.document()
+            block = doc.begin()
+            height = 2 * (doc.documentMargin() + widget.frameWidth())
+            while block.isValid():
+                height += doc.documentLayout().blockBoundingRect(block).height()
+                block = block.next()
+            widget.resize(widget.width(), max(widget.height(), int(height + 1)))
+            page = widget.parentWidget()
+            page.resize(page.width(), max(page.height(), widget.y() + widget.height()))
         widget.raise_()
 
     def render(self):

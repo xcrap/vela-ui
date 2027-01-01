@@ -51,7 +51,9 @@ packages/vela-ui/ui run packages/vela-ui/desktop/list.vel
 
 [Run the example in a browser](https://xcrap.github.io/vela/ui/admin/) or follow the [walkthrough](https://xcrap.github.io/vela/docs/ui/admin.html). The same event loop runs in the standalone WebAssembly export and the native Windows build. The [packaging guide](docs/desktop.md#portable-hosts) covers both commands.
 
-Open **Overview** and pick a story from **Needs review**. Read the article under **Preview**, switch to **Write** and change the publication status. Saving removes a published story from the review queue. Choose **New story** (⌘N) to write a draft. The editor keeps a live word count and saves the title, author, topic, status and body.
+Open **Overview** and pick a story from **Needs review**. In **Preview**, check the publication status beside the byline. Switch to **Write**, change the status to Published and save to remove the story from the queue.
+
+Choose **New story** (⌘N) and start with a paragraph. Both modes show a live word count, estimated reading time and an **Unsaved** badge while you have edits. In Preview, choose **Add a title to save** to return to the title field without losing your text.
 
 Change a paragraph and press Escape. **Keep editing** returns to the same draft, including its preview. **Discard changes** leaves the saved story intact. Cancel and clicks outside the editor offer the same choice. Revert your edits and the editor closes immediately. Save with ⌘S on Mac or Ctrl+S on other platforms. A browser can warn before leaving an edited draft. Reloading still resets the demo, including stories you saved in that session.
 

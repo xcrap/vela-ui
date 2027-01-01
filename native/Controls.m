@@ -204,6 +204,8 @@
         text.identifier = view.identifier;
         text.editable = enabled;
         BOOL reading = [self.styles[view.identifier][@"reading"] boolValue];
+        BOOL article = reading && !enabled && view.superview.enclosingScrollView.documentView == view.superview;
+        scroll.hasVerticalScroller = !article;
         text.font = [NSFont systemFontOfSize:reading ? 16 : 14];
         text.textContainerInset = NSMakeSize(reading ? 0 : 7,reading ? 1 : 9);
         text.drawsBackground = !reading;
@@ -229,6 +231,17 @@
             text.string = value;
             text.selectedRange = NSMakeRange(MIN(old.location,value.length),0);
             if (self.styles[view.identifier][@"terminal"]) [text scrollRangeToVisible:NSMakeRange(value.length,0)];
+        }
+        // A read-only article ends its parent scroll area. Let the parent
+        // scroll the cover, heading and body together at the current width.
+        if (article) {
+            [text setFrameSize:NSMakeSize(scroll.contentSize.width, text.frame.size.height)];
+            [text.layoutManager ensureLayoutForTextContainer:text.textContainer];
+            NSRect used = [text.layoutManager usedRectForTextContainer:text.textContainer];
+            CGFloat height = ceil(NSMaxY(used)) + 2 * text.textContainerInset.height;
+            [scroll setFrameSize:NSMakeSize(scroll.frame.size.width, MAX(height,scroll.frame.size.height))];
+            NSView *page = scroll.superview;
+            [page setFrameSize:NSMakeSize(page.frame.size.width, MAX(NSMaxY(scroll.frame),page.frame.size.height))];
         }
     } else if ([kind isEqual:@"toggle"]) {
         NSSwitch *toggle = (NSSwitch *)view;

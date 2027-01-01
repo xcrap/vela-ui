@@ -86,6 +86,18 @@ with subprocess.Popen(command_line,
         assert window.width() == 320
         window.nodes['edit.19'].click()
         assert window.nodes['body'].toPlainText() == 'Studio notes'
+        article = 'Maré alta. ' * 100 + '\n\nFim.'
+        window.nodes['body'].setPlainText(article)
+        window.nodes['mode'].activated.emit(1)
+        QTest.qWait(50)
+        assert window.nodes['read.time'].text() == '2 min read'
+        assert window.nodes['preview.status'].text() == 'Draft'
+        assert window.nodes['dirty'].text() == 'Unsaved'
+        preview = window.nodes['preview.copy']
+        assert preview.toPlainText() == article
+        assert preview.height() > window.nodes['preview'].height()
+        assert preview.verticalScrollBar().maximum() == 0
+        assert window.nodes['preview'].verticalScrollBar().maximum() > 0
         window.close()
         print(app.platformName(), "Qt workflows passed")
     finally:

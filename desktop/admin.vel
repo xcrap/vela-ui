@@ -172,6 +172,11 @@ fn main() {
             reset = true
         } else if key == "body" { d.body = e.value }
         else if key == "mode" { d.highlight = e.number }
+        else if key == "preview.addTitle" {
+            d.highlight = 0
+            d.touched = true
+            window.focus("title")
+        }
         else if intent == messages.App.Cancel {
             if s.panel == stories.Panel.Edit && stories.unsaved(rows, d) {
                 s.panel = stories.Panel.Discard

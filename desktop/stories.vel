@@ -77,15 +77,14 @@ fn stepCommand(query: string, index: u64, previous: bool) -> u64 {
     if previous { return (index + total - 1) % total }
     return (index + 1) % total
 }
-fn words(content: string) -> string {
+fn wordCount(content: string) -> u64 {
     n = 0
     gap = true
     for c in content {
         if c > 32 && gap { n = n + 1 }
         gap = c <= 32
     }
-    if n == 1 { return "1 word" }
-    return text(n) + " words"
+    return n
 }
 
 fn newDraft(id: u64) -> Draft { return Draft(id, "", 0, 0, 2, false, "", 0) }

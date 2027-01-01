@@ -249,6 +249,36 @@ class Native(unittest.TestCase):
         tree = self.replay("admin", [{"key":"search", "value":"missing-title"}, {"key":"empty.action"}])
         self.assertIn("edit.0", tree)
 
+    def test_preview_missing_title(self):
+        steps = [{"width":320,"height":600}, {"key":"new"}, {"key":"body","value":"São Miguel"},
+                 {"key":"status","value":"1"}, {"key":"mode","value":"1"}]
+        tree = self.replay("admin", steps)
+        self.assertEqual(tree["preview.status"]["value"], "In review")
+        self.assertEqual(tree["dirty"]["value"], "Unsaved")
+        self.assertFalse(tree["confirm"]["enabled"])
+        self.assertEqual(tree["preview.addTitle"]["label"], "Add a title to save")
+        steps.append({"key":"preview.addTitle"})
+        tree = self.replay("admin", steps)
+        self.assertTrue(tree["title"]["focused"])
+        self.assertEqual(tree["body"]["value"], "São Miguel")
+        steps += [{"key":"title","value":"Açores"}, {"key":"mode","value":"1"}]
+        tree = self.replay("admin", steps)
+        self.assertTrue(tree["confirm"]["enabled"])
+        self.assertNotIn("preview.addTitle", tree)
+
+    def test_reading_estimate(self):
+        for count, estimate in [(0, None), (1, "1 min read"), (200, "1 min read"), (201, "2 min read")]:
+            with self.subTest(count=count):
+                body = "  \n".join(["Açores"] * count)
+                steps = [{"width":320,"height":600}, {"key":"new"}, {"key":"body","value":body}]
+                for mode in ("0", "1"):
+                    tree = self.replay("admin", steps + [{"key":"mode","value":mode}])
+                    self.assertEqual(tree["word.count"]["value"], "1 word" if count == 1 else f"{count} words")
+                    self.assertEqual(tree.get("read.time", {}).get("value"), estimate)
+                    self.assertEqual("dirty" in tree, count > 0)
+                    if count == 201 and mode == "1":
+                        self.assertGreater(tree["preview.copy"]["frame"][3], tree["preview"]["frame"][3])
+
     def test_phone_review_and_paging(self):
         steps = [{"width":320,"height":600}]
         tree = self.replay("admin", steps)

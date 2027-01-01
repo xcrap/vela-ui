@@ -185,7 +185,7 @@ function update(el,n) {
   if(s.fade)el.style.maskImage='linear-gradient(transparent,black '+s.fade+'px)'
   if(s.bounce)el.style.overscrollBehavior=s.bounce==='1'?'auto':'none'
   if(s.plain)el.dataset.plain='1'
-  if(s.reading)el.dataset.reading='1'
+  el.toggleAttribute('data-reading',!!s.reading)
   if(s.duration)el.style.setProperty('--duration',s.duration+'ms')
   if(s.compact)el.dataset.compact=s.compact
   if(s.thumb)el.dataset.thumb=s.thumb
@@ -233,6 +233,10 @@ function update(el,n) {
       el.dataset.limit=s.limit||''
       el.placeholder=title
       if(!el.composing&&kind!=='password'&&el.value!==value&&!edits.has(n.key))el.value=value
+      // The final read-only article scrolls with the rest of the page.
+      if(s.reading && n.disabled && el.parentElement.dataset.kind==='scroll'){
+        el.style.height=px(Math.max(n.h,el.scrollHeight))
+      }
       break
     case 'LABEL':
       el.toggleAttribute('data-empty',!title)

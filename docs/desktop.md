@@ -4,6 +4,10 @@
 
 Admin keeps the selected author separate from the search text. The [story model](../desktop/stories.vel) matches an author ID before checking search terms against title, author and topic. The table and Overview use the same IDs. A saved view also stores the author selection. Earlier preferences open with all authors selected.
 
+The [editor](../desktop/workspace.vel) keeps its summary outside both scrolling panels. It counts words separated by ASCII whitespace and rounds reading time up to a whole minute at 200 words per minute. A blank body has no estimate. The Unsaved badge compares the draft with the stored fields, so switching modes alone leaves the story unchanged.
+
+For a continuous article preview, place a disabled editor last in a scroll container and set `desktop.style(mut v, "reading", "1")`. AppKit, Qt and the browser measure the wrapped body at the current width and extend the outer scroll area to include it.
+
 The browser host watches for `desktop.style(mut v, "unsaved", "1")` on a visible node. Admin sets it on the root while a draft has edits, including in Preview and the discard dialog. After a user interaction, the browser can ask for confirmation before unloading the page. Saving, reverting or discarding removes the handler. This warning does not persist data.
 
 See [the UI guides](https://xcrap.github.io/vela/docs/ui/) for a walkthrough. On Apple Silicon use `./vela build packages/vela-ui/desktop/admin.vel --package ui -o Admin`. The standalone compiler checks native argument and return types against the package adapter. AppKit owns the main thread. During live resizing the Vela thread handles Resize and presents a new frame before the callback returns.
