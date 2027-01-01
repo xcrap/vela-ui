@@ -7,6 +7,7 @@ import kit
 import typed
 import messages
 import controls
+import services
 
 fn initial() -> table.Query { return table.Query("", 0, 4, false, 0, 8) }
 
@@ -49,6 +50,9 @@ fn intents(mut bindings: dict) {
 fn main() {
     window.open("Vela Admin", 1160, 718)?
     window.uiService("minimum", "320", "548")?
+    capabilities = services.capabilities()?
+    appkit = contains(capabilities, "appkit")
+    guarded = false
     window.bind("f", "find")?
     window.bind("k", "commands")?
     window.bind("n", "new")?
@@ -107,8 +111,21 @@ fn main() {
         q.page = bounds.index
         v = stringVector()
         workspace.draw(mut v, s, d, q, writer, selection, rows, ids, marks, savedName, window.width())
+        if appkit {
+            pending = stories.pending(s.panel, rows, d)
+            if pending != guarded {
+                services.interceptClose(pending)?
+                guarded = pending
+            }
+        }
         e = window.nextCached(v, mut prior, mut frames)?
         if e.action == desktop.Action.Close { break }
+        if e.action == desktop.Action.RequestClose && guarded {
+            s.panel = stories.Panel.Quit
+            window.focus("keep")
+            window.announce("Discard changes and quit?")?
+            continue
+        }
         if e.key == "command" && e.action == desktop.Action.Key {
             d.highlight = stories.stepCommand(d.title, d.highlight, e.value == "up")
             continue
@@ -158,12 +175,21 @@ fn main() {
         }
         queryChanged = key == "filters.clear" || key == "empty.action" || key == "search" || key == "filter" || key == "writer" || contains(key, "sort.")
         if queryChanged && s.section == stories.Section.Saved { s.section = stories.Section.Stories }
-        if key == "keep" || (intent == messages.App.Cancel && s.panel == stories.Panel.Discard) {
+        dismiss = s.panel == stories.Panel.Discard || s.panel == stories.Panel.Quit
+        if key == "keep" || (intent == messages.App.Cancel && dismiss) {
             s.panel = stories.Panel.Edit
             if d.highlight == 0 { window.focus("title") }
             else { window.focus("cancel") }
-        } else if key == "discard" && s.panel == stories.Panel.Discard {
+        } else if key == "discard" && dismiss {
+            if s.panel == stories.Panel.Quit { break }
             s.panel = stories.Panel.None
+        } else if key == "story.move" && s.panel == stories.Panel.Edit {
+            if d.id >= rows.len / stories.fields || kit.required(d.title) != "" { continue }
+            s.panel = stories.Panel.Move
+            window.focus("cancel")
+        } else if intent == messages.App.Cancel && s.panel == stories.Panel.Move {
+            s.panel = stories.Panel.Edit
+            window.focus("story.move")
         } else if key == "filters.clear" || key == "empty.action" {
             q.search = ""
             q.filter = 0
@@ -224,9 +250,15 @@ fn main() {
                     s.notice = "View saved"
                 }
                 s.restore = false
-            } else if s.panel == stories.Panel.Archive {
+            } else if s.panel == stories.Panel.Archive || s.panel == stories.Panel.Move {
                 undoRestored = s.section == stories.Section.Archive
-                stories.moveSelected(mut rows, ids, selection, marks, mut undo, undoRestored)
+                if s.panel == stories.Panel.Move {
+                    if stories.unsaved(rows, d) { stories.apply(mut rows, d)? }
+                    clear(mut undo)
+                    stories.moveStory(mut rows, d.id, mut undo, undoRestored)
+                } else {
+                    stories.moveSelected(mut rows, ids, selection, marks, mut undo, undoRestored)
+                }
                 amount = text(undo.len) + " stories"
                 if undo.len == 1 { amount = "1 story" }
                 s.notice = "Archived " + amount

@@ -10,6 +10,10 @@ For a continuous article preview, place a disabled editor last in a scroll conta
 
 The browser host watches for `desktop.style(mut v, "unsaved", "1")` on a visible node. Admin sets it on the root while a draft has edits, including in Preview and the discard dialog. After a user interaction, the browser can ask for confirmation before unloading the page. Saving, reverting or discarding removes the handler. This warning does not persist data.
 
+On AppKit, Admin calls `services.interceptClose(true)` while a draft has unsaved changes. Closing the window and quitting the application both send `desktop.Action.RequestClose`. The app can ask whether to discard the changes or keep editing. Disable interception when the edits are saved or reverted. In a snapshot replay, use `{"requestClose":"window"}` or `{"requestClose":"application"}` to exercise the delegate while interception is active.
+
+The editor uses an empty title in `controls.drawer` to supply a custom heading and a single-story action. The confirmation keeps the draft intact until the user agrees to save and move it. Cancelling restores Write or Preview and preserves the table selection. See [Mac distribution](../README.md#distribute-a-mac-app) for signing and notarization.
+
 See [the UI guides](https://xcrap.github.io/vela/docs/ui/) for a walkthrough. On Apple Silicon use `./vela build packages/vela-ui/desktop/admin.vel --package ui -o Admin`. The standalone compiler checks native argument and return types against the package adapter. AppKit owns the main thread. During live resizing the Vela thread handles Resize and presents a new frame before the callback returns.
 
 ## From input to a new frame

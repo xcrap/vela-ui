@@ -40,6 +40,16 @@ vx_result VUIString(NSString *value) {
     [self send:VUIRequestClose key:@"" value:@""];
     return NO;
 }
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
+    // AppKit sends Quit directly to the application, bypassing windowShouldClose:.
+    for (VUIHost *item in windows.allValues) {
+        if (item.confirmClose && !item.closed) {
+            [item send:VUIRequestClose key:@"" value:@"application"];
+            return NSTerminateCancel;
+        }
+    }
+    return NSTerminateNow;
+}
 - (void)windowDidResignKey:(NSNotification *)note { [self cancelPointer]; }
 - (void)windowWillClose:(NSNotification *)note {
     self.closed = YES;
@@ -117,7 +127,10 @@ vx_result vx_ext_uiCreate(const char *name, const char *title, uint64_t w, uint6
             [window center];
             if (!first) [window setFrameOrigin:NSMakePoint(window.frame.origin.x+180,window.frame.origin.y+60)];
         }
-        if (first) [NSApp finishLaunching];
+        if (first) {
+            NSApp.delegate = host;
+            [NSApp finishLaunching];
+        }
         return vx_ok("", 0);
     }
 }

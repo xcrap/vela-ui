@@ -694,15 +694,60 @@ fn draftSummary(mut v: stringVector, words: u64, dirty: bool, p: theme.Palette) 
     desktop.end(mut v)
 }
 
+fn moveDialog(mut v: stringVector, d: stories.Draft, restoring: bool, dirty: bool, width: u64, p: theme.Palette) {
+    action = "Archive"
+    if restoring { action = "Restore" }
+    kit.overlay(mut v, "dialog", action + " story?", 404, false, p)
+    // Scale the headline estimate from 21 to 15 points. Long titles scroll
+    // independently so that the action buttons always fit on a small screen.
+    available = 348
+    if width < 404 { available = width - 56 }
+    lines = headlineLines(d.title, available * 5 / 4)
+    if lines > 6 { desktop.scroll(mut v, "move.head", 0, 132) }
+    kit.type(mut v, "move.title", d.title, 15, "medium", p.ink)
+    desktop.wrap(mut v, 0)
+    desktop.tooltip(mut v, d.title)
+    desktop.size(mut v, 0, lines * 22)
+    if lines > 6 { desktop.end(mut v) }
+    message = "You can undo this after confirming."
+    if dirty {
+        action = "Save and archive"
+        if restoring { action = "Save and restore" }
+        message = "Undo will move the story back and keep your edits."
+    }
+    kit.type(mut v, "dialog.message", message, 14, "normal", p.muted)
+    desktop.wrap(mut v, 2)
+    if dirty { desktop.size(mut v, 0, 40) }
+    if dirty && width < 390 { desktop.column(mut v, "dialog.actions", 8, 0) }
+    else { desktop.row(mut v, "dialog.actions", 8) }
+    kit.action(mut v, "cancel", "Cancel", "", kit.Style.Outline, p)
+    kit.action(mut v, "confirm", action, "", kit.Style.Solid, p)
+    desktop.end(mut v)
+}
+
 fn dialog(mut v: stringVector, s: stories.Screen, d: stories.Draft, p: theme.Palette, rows: stringVector, selected: u64, width: u64) {
     if s.panel == stories.Panel.Edit {
-        title = "Edit story"
-        if d.id == rows.len / stories.fields { title = "New story" }
-        controls.drawer(mut v, "dialog", title, controls.Edge.Right, 462, controls.Dismiss.Any, p)
+        error = kit.required(d.title)
+        if d.id == rows.len / stories.fields {
+            controls.drawer(mut v, "dialog", "New story", controls.Edge.Right, 462, controls.Dismiss.Any, p)
+        } else {
+            controls.drawer(mut v, "dialog", "", controls.Edge.Right, 462, controls.Dismiss.Any, p)
+            desktop.row(mut v, "editor.head", 8)
+            kit.type(mut v, "dialog.title", "Edit story", 19, "bold", p.ink)
+            label = "Archive"
+            icon = "archivebox"
+            if s.section == stories.Section.Archive {
+                label = "Restore"
+                icon = "arrow.uturn.backward"
+            }
+            kit.action(mut v, "story.move", label, icon, kit.Style.Outline, p)
+            desktop.size(mut v, 104, 32)
+            desktop.disabled(mut v, error != "")
+            desktop.end(mut v)
+        }
         desktop.segments(mut v, "mode", "Write\nPreview", d.highlight)
         desktop.style(mut v, "label", "Editor mode")
         desktop.size(mut v, 0, 34)
-        error = kit.required(d.title)
         warning = ""
         if d.touched { warning = error }
         if d.highlight == 0 {
@@ -763,8 +808,16 @@ fn dialog(mut v: stringVector, s: stories.Screen, d: stories.Draft, p: theme.Pal
         }
         draftSummary(mut v, stories.wordCount(d.body), stories.unsaved(rows, d), p)
         buttons(mut v, "Save story", "s", error != "", p)
-    } else if s.panel == stories.Panel.Discard {
-        kit.overlay(mut v, "dialog", "Discard changes?", 404, false, p)
+    } else if s.panel == stories.Panel.Move {
+        moveDialog(mut v, d, s.section == stories.Section.Archive, stories.unsaved(rows, d), width, p)
+    } else if s.panel == stories.Panel.Discard || s.panel == stories.Panel.Quit {
+        heading = "Discard changes?"
+        action = "Discard changes"
+        if s.panel == stories.Panel.Quit {
+            heading = "Quit without saving?"
+            action = "Discard and quit"
+        }
+        kit.overlay(mut v, "dialog", heading, 404, false, p)
         message = "Your edits to this story will be lost."
         if d.id == rows.len / stories.fields { message = "This draft has not been saved." }
         kit.type(mut v, "dialog.message", message, 14, "normal", p.muted)
@@ -772,7 +825,7 @@ fn dialog(mut v: stringVector, s: stories.Screen, d: stories.Draft, p: theme.Pal
         else { desktop.row(mut v, "dialog.actions", 8) }
         kit.action(mut v, "keep", "Keep editing", "", kit.Style.Outline, p)
         desktop.shortcut(mut v, "return")
-        kit.action(mut v, "discard", "Discard changes", "", kit.Style.Danger, p)
+        kit.action(mut v, "discard", action, "", kit.Style.Danger, p)
         desktop.end(mut v)
     } else if s.panel == stories.Panel.Archive {
         label = "Archive"
@@ -829,7 +882,7 @@ fn draw(mut v: stringVector, s: stories.Screen, d: stories.Draft, q: table.Query
     p = theme.light()
     if s.dark { p = theme.dark() }
     desktop.stack(mut v, "root")
-    if s.panel == stories.Panel.Discard || (s.panel == stories.Panel.Edit && stories.unsaved(rows, d)) {
+    if stories.pending(s.panel, rows, d) {
         desktop.style(mut v, "unsaved", "1")
     }
     desktop.background(mut v, p.paper)

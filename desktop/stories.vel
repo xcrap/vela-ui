@@ -16,7 +16,7 @@ const authors = "Clara Silva\nTomás Costa\nRita Lopes\nJoão Melo"
 const topics = "Travel\nCulture\nNature\nFood"
 const states = "Published\nIn review\nDraft"
 
-enum Panel { None, Edit, Archive, Columns, Commands, SaveView, Settings, Discard }
+enum Panel { None, Edit, Archive, Columns, Commands, SaveView, Settings, Discard, Move, Quit }
 enum Section { Stories, Archive, Overview, Saved }
 struct Screen {
     section: Section
@@ -157,6 +157,10 @@ fn unsaved(rows: stringVector, d: Draft) -> bool {
     return d.title != original.title || d.body != original.body || d.status != original.status ||
         d.author != original.author || d.topic != original.topic
 }
+fn pending(panel: Panel, rows: stringVector, d: Draft) -> bool {
+    if panel == Panel.Discard || panel == Panel.Quit { return true }
+    return (panel == Panel.Edit || panel == Panel.Move) && unsaved(rows, d)
+}
 fn apply(mut rows: stringVector, d: Draft) -> Result {
     if kit.required(d.title) != "" || d.id > rows.len / fields || d.author > 3 || d.topic > 3 || d.status > 2 {
         return failure("invalid story")
@@ -251,12 +255,15 @@ fn orderBy(q: table.Query, choice: u64) -> table.Query {
     return next
 }
 
+fn moveStory(mut rows: stringVector, id: u64, mut undo: vector, restoring: bool) {
+    push(mut undo, id)
+    rows[id * fields + archive] = desktop.bit(!restoring)
+}
 fn moveSelected(mut rows: stringVector, ids: vector, selection: table.Selection, marks: dict, mut undo: vector, restoring: bool) {
     clear(mut undo)
     for id in ids {
         if table.selected(selection, marks, text(id)) {
-            push(mut undo, id)
-            rows[id * fields + archive] = desktop.bit(!restoring)
+            moveStory(mut rows, id, mut undo, restoring)
         }
     }
 }

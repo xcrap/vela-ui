@@ -7,7 +7,8 @@ enum Edge { Left, Right, Top, Bottom }
 enum Tabs { Underline, Pill }
 enum Shape { Square, Circle, Rounded }
 enum Dismiss { Any, Escape, Outside, Manual }
-// Public: Mount last inside a stack. End with kit.finishOverlay.
+// Public: Mount last inside a stack. Pass an empty title for a custom header.
+// End with kit.finishOverlay.
 fn drawer(mut v: stringVector, key: string, title: string, edge: Edge, extent: u64, policy: Dismiss, p: theme.Palette) {
     desktop.stack(mut v, key)
     desktop.style(mut v, "modal", "1")
@@ -27,7 +28,7 @@ fn drawer(mut v: stringVector, key: string, title: string, edge: Edge, extent: u
         desktop.size(mut v, 0, extent)
         if edge == Edge.Bottom { desktop.align(mut v, desktop.Align.Start, desktop.Align.End) }
     }
-    kit.type(mut v, key + ".title", title, 19, "bold", p.ink)
+    if title != "" { kit.type(mut v, key + ".title", title, 19, "bold", p.ink) }
 }
 
 fn avatar(mut v: stringVector, key: string, initials: string, image: string, size: u64, shape: Shape, p: theme.Palette) {

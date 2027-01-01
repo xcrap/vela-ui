@@ -18,7 +18,7 @@ typedef NS_ENUM(NSUInteger, VUIAction) {
 @property BOOL inside;
 @end
 
-@interface VUIHost : NSObject <NSWindowDelegate, NSTextFieldDelegate, NSTextViewDelegate>
+@interface VUIHost : NSObject <NSApplicationDelegate, NSWindowDelegate, NSTextFieldDelegate, NSTextViewDelegate>
 @property NSWindow *window;
 @property NSString *name;
 @property NSString *modal;

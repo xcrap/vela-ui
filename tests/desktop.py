@@ -17,6 +17,20 @@ def run(*command, check=True):
 
 
 class Portable(unittest.TestCase):
+    def test_signing_identity(self):
+        import runpy
+        from unittest.mock import patch
+        identity = runpy.run_path(str(PACKAGE / "native/release.py"))["identity"]
+        name = "Developer ID Application: Sofia Sá (1234567890)"
+        entry = '  1) ' + 'A' * 40 + ' "' + name + '"\n'
+        with patch.object(subprocess, "check_output", return_value=entry):
+            self.assertEqual(identity(name.replace("á", "a\u0301")), "A" * 40)
+            with self.assertRaises(ValueError):
+                identity(name[:30])
+        with patch.object(subprocess, "check_output", return_value=entry + entry.replace("A"*40, "B"*40)):
+            with self.assertRaises(ValueError):
+                identity(name)
+
     def test_new(self):
         with tempfile.TemporaryDirectory() as output:
             app = Path(output)/"Example"
@@ -235,6 +249,61 @@ class Native(unittest.TestCase):
         self.assertEqual(tree["preview.copy"]["value"], "No title yet")
         self.assertFalse(tree["confirm"]["enabled"])
         self.assertEqual(tree["root"]["frame"][2], 320)
+
+    def test_move_story_from_editor(self):
+        self.assertNotIn("story.move", self.replay("admin", [{"key":"new"}]))
+        steps = [{"key":"check.1"}, {"key":"edit.0"}, {"key":"mode","value":"1"}, {"key":"story.move"}]
+        tree = self.replay("admin", steps)
+        self.assertEqual(tree["move.title"]["value"], "The blue hour at Sete Cidades")
+        self.assertTrue(tree["cancel"]["focused"])
+        tree = self.replay("admin", steps + [{"shortcut":"escape"}])
+        self.assertIn("preview.copy", tree)
+        tree = self.replay("admin", steps + [{"key":"cancel"}, {"key":"cancel"}])
+        self.assertEqual(tree["selection"]["value"], "1 selected")
+        moved = steps + [{"key":"confirm"}]
+        tree = self.replay("admin", moved)
+        self.assertNotIn("edit.0", tree)
+        self.assertIn("edit.1", tree)
+        self.assertEqual(tree["notice.message"]["value"], "Archived 1 story")
+        self.assertIn("edit.0", self.replay("admin", moved + [{"key":"notice.undo"}]))
+        restored = moved + [{"key":"archive"}, {"key":"edit.0"}, {"key":"story.move"}, {"key":"confirm"}]
+        tree = self.replay("admin", restored)
+        self.assertEqual(tree["notice.message"]["value"], "Restored 1 story")
+        self.assertNotIn("edit.0", tree)
+        self.assertIn("edit.0", self.replay("admin", restored + [{"key":"notice.undo"}]))
+
+    def test_move_edited_review(self):
+        steps = [{"width":320,"height":548}, {"key":"navigation","value":"1"}, {"key":"review.1"},
+                 {"key":"body","value":"São Miguel 🌊"}, {"key":"story.move"}]
+        tree = self.replay("admin", steps)
+        self.assertEqual(tree["confirm"]["label"], "Save and archive")
+        self.assertEqual(self.replay("admin", steps + [{"key":"cancel"}])["body"]["value"], "São Miguel 🌊")
+        tree = self.replay("admin", steps + [{"key":"confirm"}, {"key":"notice.undo"}, {"key":"review.1"}])
+        self.assertEqual(tree["body"]["value"], "São Miguel 🌊")
+        tree = self.replay("admin", [{"key":"edit.0"}, {"key":"title","value":" "}])
+        self.assertFalse(tree["story.move"]["enabled"])
+        title = "Café dos Açores — ひらがな 🌊 " * 18
+        tree = self.replay("admin", [{"width":320,"height":548}, {"key":"edit.0"},
+                                     {"key":"title","value":title}, {"key":"story.move"}])
+        self.assertEqual(tree["move.title"]["value"], title)
+        self.assertGreater(tree["move.title"]["frame"][3], tree["move.head"]["frame"][3])
+        self.assertLess(sum(tree["confirm"]["frame"][1::2]), 548)
+
+    def test_native_close_with_edits(self):
+        for request in ("window", "application"):
+            steps = [{"key":"edit.0"}, {"key":"body","value":"Still writing"},
+                     {"key":"mode","value":"1"}, {"requestClose":request}]
+            tree = self.replay("admin", steps)
+            self.assertTrue(tree["keep"]["focused"])
+            self.assertEqual(tree["discard"]["label"], "Discard and quit")
+            tree = self.replay("admin", steps + [{"key":"keep"}])
+            self.assertEqual(tree["preview.copy"]["value"], "Still writing")
+            tree = self.replay("admin", steps + [{"shortcut":"escape"}, {"key":"cancel"}])
+            self.assertEqual(tree["discard"]["label"], "Discard changes")
+        self.replay("admin", [{"key":"new"}, {"key":"body","value":"Edit"}, {"key":"body","value":""},
+                              {"requestClose":"window"}], "window close was not intercepted")
+        self.replay("admin", [{"key":"edit.0"}, {"key":"body","value":"Saved"}, {"key":"confirm"},
+                              {"requestClose":"application"}], "application quit was not intercepted")
 
     def test_writing(self):
         body = "One two\n\nThree 🌊"
@@ -562,6 +631,24 @@ class Native(unittest.TestCase):
         self.assertNotEqual(run(*cmd, check=False).returncode, 0)
         run("codesign", "--verify", "--strict", output)
         self.replay(output / "Contents" / "MacOS" / "VelaApp", [{"key": "add"}])
+
+    def test_release_rejects_unsafe_options(self):
+        output = self.folder / "Counter.zip"
+        cmd = (UI, "release", DESKTOP / "counter.vel", "-o", output, "--id", "org.example.counter",
+               "--notary-profile", "unused")
+        for identity in ("-", "Apple Development: Example", "Developer ID Application: "):
+            result = run(*cmd, "--sign", identity, "--version", "1.0", check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Developer ID Application", result.stderr)
+            self.assertFalse(output.exists())
+        signed = (*cmd, "--sign", "Developer ID Application: Example (1234567890)")
+        result = run(*signed, "--version", "test", check=False)
+        self.assertIn("--version", result.stderr)
+        self.assertFalse(output.exists())
+        output.write_bytes(b"previous")
+        result = run(*signed, "--version", "1.0", check=False)
+        self.assertIn("already exists", result.stderr)
+        self.assertEqual(output.read_bytes(), b"previous")
 
 
 if __name__ == "__main__":

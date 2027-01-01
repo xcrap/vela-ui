@@ -12,6 +12,7 @@ usage() {
     echo 'packages/vela-ui/ui run FILE.vel [ARGS...]'
     echo 'packages/vela-ui/ui build FILE.vel -o EXECUTABLE'
     echo 'packages/vela-ui/ui app FILE.vel -o NAME.app --id org.example.name'
+    echo 'packages/vela-ui/ui release FILE.vel -o NAME.zip --id org.example.name --version VERSION --sign IDENTITY --notary-profile PROFILE'
 }
 fail() { echo "vela-ui: $*" >&2; exit 2; }
 case "${1-}" in -h|--help) usage; exit 0 ;; esac
@@ -36,6 +37,10 @@ case "$1" in
 esac
 [ "$(uname -sm)" = "Darwin arm64" ] || fail "the AppKit launcher requires Apple Silicon macOS"
 [ -x "$root/vela" ] || fail "run from the full Vela workspace with packages/vela-ui checked out"
+if [ "$1" = release ]; then
+    shift
+    exec python3 -B "$pkg/native/release.py" "$@"
+fi
 mode=$1
 entry=$2
 shift 2

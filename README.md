@@ -55,6 +55,8 @@ Open **Overview** and pick a story from **Needs review**. In **Preview**, check 
 
 Choose **New story** (⌘N) and start with a paragraph. Both modes show a live word count, estimated reading time and an **Unsaved** badge while you have edits. In Preview, choose **Add a title to save** to return to the title field without losing your text.
 
+Open an existing story and choose **Archive** in Write or Preview. From the archive, choose **Restore**. The confirmation names the story, even when other rows are selected. **Save and archive** and **Save and restore** keep your edits. **Undo** reverses the move and leaves those edits in place. On Mac, closing the window or quitting with unsaved edits lets you return to your draft.
+
 Change a paragraph and press Escape. **Keep editing** returns to the same draft, including its preview. **Discard changes** leaves the saved story intact. Cancel and clicks outside the editor offer the same choice. Revert your edits and the editor closes immediately. Save with ⌘S on Mac or Ctrl+S on other platforms. A browser can warn before leaving an edited draft. Reloading still resets the demo, including stories you saved in that session.
 
 Choose an author in **Overview**, click a name in the desktop Author column or use **All authors** to see stories by that person. Combine this filter with status and free text. Focus search with ⌘F. Try `sao food rita` to match a title, topic and author together. Click a heading to sort or use the sort menu in the phone table header. **Reset** clears the search and both filters while preserving the sort. Escape clears a selection first, then resets the filters.
@@ -117,12 +119,24 @@ fn main() {
 }
 ```
 
-To keep a binary or a locally signed Finder app, use a fresh destination. The app command uses ad hoc signing for local use. The launcher uses a same-name SVG next to the entry file for the app icon when present. Distribution signing and notarization are separate steps.
+To keep a binary or a locally signed Finder app, use a fresh destination. The app command uses ad hoc signing for local use. The launcher uses a same-name SVG next to the entry file for the app icon when present.
 
 ```sh
 packages/vela-ui/ui build packages/vela-ui/desktop/counter.vel -o .build/counter
 packages/vela-ui/ui app packages/vela-ui/desktop/admin.vel -o ".build/Vela Admin.app" --id org.example.velaadmin
 ```
+
+### Distribute a Mac app
+
+Use an Apple Silicon Mac with Xcode, a valid Developer ID Application certificate and its private key in Keychain, and a matching `notarytool` profile. List identity names with `security find-identity -v -p codesigning`. You can create a profile interactively with `xcrun notarytool store-credentials PROFILE`. Set `SIGN_ID` to the full identity name and `NOTARY_PROFILE` to the saved profile name. Choose your own bundle identifier and a fresh ZIP destination.
+
+```sh
+packages/vela-ui/ui release packages/vela-ui/desktop/admin.vel \
+  -o "Vela Admin.zip" --id org.example.velaadmin --version 1.0 \
+  --sign "$SIGN_ID" --notary-profile "$NOTARY_PROFILE"
+```
+
+`release` sets the app name from the ZIP filename, signs with the hardened runtime and a secure timestamp, and sends the packaged app to Apple. After acceptance it staples the ticket and rebuilds the ZIP. It checks the signature, ticket and Gatekeeper assessment on a fresh extraction before creating the destination file. The command leaves distribution to you.
 
 ## Desktop API
 

@@ -16,6 +16,7 @@ const paths = {
   "square.grid.2x2": "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
   "doc.text": "M6 3h8l5 5v11q0 2-2 2H6q-2 0-2-2V5q0-2 2-2Zm7 0v6h6M8 13h7M8 17h5",
   "archivebox": "M4 4h16q1 0 1 1v3H3V5q0-1 1-1ZM5 8v10q0 2 2 2h10q2 0 2-2V8M10 12h4",
+  "arrow.uturn.backward": "m9 4-6 6 6 6M3 10h11a6 6 0 0 1 6 6v4",
   "magnifyingglass": "M16.5 10a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0Zm-1.6 4.9 5.6 5.6",
   "clock": "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l3 2",
   "pencil": "m4 16 12-12q1.5-1.5 3 0l1 1q1.5 1.5 0 3L8 20l-5 1zM14 6l4 4",

@@ -36,6 +36,16 @@
 
 - (NSString *)play:(NSDictionary *)step {
     if (![step isKindOfClass:NSDictionary.class]) return @"invalid replay action";
+    if (step[@"requestClose"]) {
+        // Ask the real delegates, without actually terminating the snapshot runner.
+        if ([step[@"requestClose"] isEqual:@"window"]) {
+            if ([self windowShouldClose:self.window]) return @"window close was not intercepted";
+        } else if ([step[@"requestClose"] isEqual:@"application"]) {
+            if ([NSApp.delegate applicationShouldTerminate:NSApp] != NSTerminateCancel)
+                return @"application quit was not intercepted";
+        } else return @"expected window or application for requestClose";
+        return nil;
+    }
     if (step[@"advance"]) {
         NSInteger delta = [step[@"advance"] integerValue];
         if (delta < 0 || delta > 86400000) return @"invalid time step";
