@@ -36,7 +36,85 @@ function scene(data){
   }
   return nodes
 }
-export async function standalone(){
+// The module is already available when the page goes offline. Instantiate
+// it in a separate worker with a private stack and no access to the DOM.
+function executeTask(){
+  self.onmessage=async({data:{module,value}})=>{
+    try{
+      let output=''
+      const wasi={
+        fd_close:()=>8,fd_seek:()=>70,fd_fdstat_get:()=>8,
+        proc_exit(){throw Error('worker exited')},
+        fd_write(fd,ptr,n,written){
+          const view=new DataView(exports.memory.buffer)
+          let total=0
+          for(let i=0;i<n;i++){
+            const start=view.getUint32(ptr+i*8,true),length=view.getUint32(ptr+i*8+4,true)
+            if(fd!==1||length+output.length>64)throw Error('unexpected worker output')
+            output+=new TextDecoder().decode(new Uint8Array(view.buffer,start,length))
+            total+=length
+          }
+          view.setUint32(written,total,true)
+          return 0
+        }
+      }
+      const {exports}=await WebAssembly.instantiate(module,{wasi_snapshot_preview1:wasi})
+      exports._initialize()
+      if(!exports.resume_app()||output!=='@vela 7:service11:task.input\n0:\n')throw Error('missing worker handshake')
+      output=''
+      const input=new TextEncoder().encode('1'+value)
+      const address=exports.provide_input(input.length)
+      new Uint8Array(exports.memory.buffer,address,input.length).set(input)
+      if(exports.resume_app()||!/^\d{1,19}\n$/.test(output))throw Error('invalid worker result')
+      self.postMessage(output.trim())
+    }catch{self.postMessage('failed')}
+  }
+}
+
+function workers(send,module){
+  const active=new Map()
+  let registered=false
+  function cancel(key){
+    const worker=active.get(key)
+    active.delete(key)
+    worker?.terminate()
+  }
+  function stop(){
+    for(const key of active.keys())cancel(key)
+  }
+  function service(command,value){
+    const split=command.indexOf('\n'),op=command.slice(0,split),key=command.slice(split+1)
+    if(op==='task.input'){registered=true;return '1'}
+    const enabled=registered && typeof Worker==='function' && typeof send==='function'
+    if(op==='capabilities')return '1stream controls replay'+(enabled?' tasks':'')
+    if(!enabled)return '0Service unavailable in standalone WebAssembly'
+    if(op==='task.cancel'){cancel(key);return '1'}
+    if(op!=='task.start')return '0Service unavailable in standalone WebAssembly'
+    if(!key.startsWith('ui.task.')||active.has(key)||active.size>=8||!/^\d{1,19}$/.test(value))
+      return '0Invalid task or worker limit reached'
+    const source=new Blob(['('+executeTask.toString()+')()'],{type:'text/javascript'})
+    const url=URL.createObjectURL(source)
+    try{
+      const worker=new Worker(url)
+      active.set(key,worker)
+      function finish(result){
+        if(active.get(key)!==worker)return
+        cancel(key)
+        send(18,key,result)
+      }
+      worker.onmessage=e=>finish(e.data)
+      worker.onerror=e=>{e.preventDefault();finish('failed')}
+      worker.postMessage({module,value})
+      return '1'
+    }catch{
+      cancel(key)
+      return '0Worker unavailable'
+    }finally{URL.revokeObjectURL(url)}
+  }
+  return {service,stop}
+}
+
+export async function standalone(send){
   const state={bindings:Object.create(null),nodes:[],version:0,theme:0,title:'',minimum:[1,1]}
   const prefs=new Map(),pending=[]
   let output=[],reduced=false,error=''
@@ -58,7 +136,9 @@ export async function standalone(){
     }
   }
   const bytes=await (await fetch('model.wasm')).arrayBuffer()
-  const {instance:{exports}}=await WebAssembly.instantiate(bytes,{wasi_snapshot_preview1:wasi})
+  const module=await WebAssembly.compile(bytes)
+  const {exports}=await WebAssembly.instantiate(module,{wasi_snapshot_preview1:wasi})
+  const tasks=workers(send,module)
   exports._initialize()
   function advance(reply){
     state.effects=[]
@@ -88,7 +168,7 @@ export async function standalone(){
             break
           }
           case 'service':
-            reply=key==='capabilities\n'?'1stream controls replay':'0Service unavailable in standalone WebAssembly'
+            reply=tasks.service(key,value)
             break
           case 'minimum': state.minimum=[Number(key),Number(value)];break
           case 'width': case 'height':reply=state[op];break
@@ -108,7 +188,7 @@ export async function standalone(){
           default:state.effects.push([op,key,value])
         }
       }
-      if(!waiting){state.closed=true;return state}
+      if(!waiting){tasks.stop();state.closed=true;return state}
       if(reply===undefined)throw Error('Unmatched Vela input request')
     }
     throw Error('Vela frame made too many requests')

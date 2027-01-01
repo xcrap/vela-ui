@@ -414,7 +414,7 @@ document.addEventListener('keydown',e=>{
   else if(ctrl&&modal&&state.nodes.some(inScope))e.preventDefault()
   else if(state.bindings[chord]&&!modal){e.preventDefault();send(13,state.bindings[chord])}
 })
-if(document.querySelector('meta[name=vela-wasm]'))local=await (await import('./model.js')).standalone()
+if(document.querySelector('meta[name=vela-wasm]'))local=await (await import('./model.js')).standalone(send)
 render(local?local.initial:await (await fetch('state')).json())
 let resizing
 addEventListener('resize',()=>{cancelAnimationFrame(resizing);resizing=requestAnimationFrame(()=>send(4))})

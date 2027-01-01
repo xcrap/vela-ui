@@ -48,6 +48,7 @@ class Session:
         self.reduced = 0
         self.pending = []
         self.jobs = set()
+        self.worker_ready = fifo is not None
         self.version = 0
         self.advance()
 
@@ -62,11 +63,14 @@ class Session:
 
     def service(self, name, key, value):
         qt = self.platform == 'qt'
+        if name == 'task.input':
+            self.worker_ready = True
+            return ''
         if name == 'capabilities':
             caps = 'stream controls replay'
             if qt:
                 caps += ' qt clipboard panels menu closing'
-                if self.fifo is not None:
+                if self.worker_ready:
                     caps += ' tasks'
             if qt or self.platform == 'replay':
                 from importlib.util import find_spec
@@ -78,7 +82,7 @@ class Session:
             application(not qt)
             return text_service(name, key, value)
         if qt:
-            if self.fifo is not None and name in ('task.start','task.cancel'):
+            if self.worker_ready and name in ('task.start','task.cancel'):
                 if name == 'task.start':
                     if (not key.startswith('ui.task.') or key in self.jobs or len(self.jobs) >= 8 or
                             not value.isascii() or not value.isdigit() or len(value) > 19 or int(value) >= 2**63):

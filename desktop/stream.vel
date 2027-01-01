@@ -44,7 +44,7 @@ fn load(key: string) -> Result { send("load", key, "")
 fn save(key: string, value: string) -> Result { send("save", key, value)
     return success("") }
 fn uiService(op: string, key: string, value: string) -> Result {
-    if op == "task.start" || op == "task.cancel" || op == "capabilities" || op == "measure" || op == "text.width" || op == "text.metrics" || op == "text.ascent" || op == "text.wrap" || op == "text.trim" || op == "text.prefix" || op == "text.shape" || op == "text.carets" || op == "copy" || op == "paste" || op == "open" || op == "saveAs" || op == "alert" || op == "menu" || op == "closing" {
+    if op == "task.input" || op == "task.start" || op == "task.cancel" || op == "capabilities" || op == "measure" || op == "text.width" || op == "text.metrics" || op == "text.ascent" || op == "text.wrap" || op == "text.trim" || op == "text.prefix" || op == "text.shape" || op == "text.carets" || op == "copy" || op == "paste" || op == "open" || op == "saveAs" || op == "alert" || op == "menu" || op == "closing" {
         send("service", op + "\n" + key, value)
         answer = reply()?
         if answer.len == 0 { return failure("missing service response") }

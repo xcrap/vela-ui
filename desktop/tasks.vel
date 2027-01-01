@@ -6,9 +6,16 @@ import window
 // receives a public numeric input, never a borrowed pointer to UI state.
 // Reserve stdout for the result. A worker cannot open its own UI.
 fn worker(run: fn(u64) -> Result<u64>) -> bool {
-    if arg(1) != "--vela-ui-work" { return false }
-    input = desktop.number(arg(2))
-    if text(input) != arg(2) { fail("invalid task input") }
+    raw = ""
+    if arg(1) == "@input" {
+        // Resumable targets reserve the first argument for their host.
+        assignment = window.uiService("task.input", "", "")
+        if !assignment.ok || assignment.value == "" { return false }
+        raw = assignment.value
+    } else if arg(1) == "--vela-ui-work" { raw = arg(2) }
+    else { return false }
+    input = desktop.number(raw)
+    if text(input) != raw { fail("invalid task input") }
     result = run(input)
     if !result.ok { print("failed") }
     else { print(text(result.value)) }

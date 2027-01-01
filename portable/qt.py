@@ -165,7 +165,16 @@ class Surface(W.QWidget):
     def start_job(self, key, value):
         process = C.QProcess(self)
         self.jobs[key] = process
-        process.setStandardInputFile(C.QProcess.nullDevice())
+        framed = self.session.fifo is None
+        greeting = b'@vela 7:service11:task.input\n0:\n'
+        if framed:
+            def assign():
+                message = b'1' + value.encode('ascii')
+                process.write(len(message).to_bytes(4, 'little') + message)
+                process.closeWriteChannel()
+            process.started.connect(assign)
+        else:
+            process.setStandardInputFile(C.QProcess.nullDevice())
         process.setStandardErrorFile(C.QProcess.nullDevice())
 
         def finish(success):
@@ -173,19 +182,23 @@ class Surface(W.QWidget):
                 return
             self.jobs.pop(key)
             self.session.jobs.discard(key)
-            result = bytes(process.readAllStandardOutput()).strip()
+            result = bytes(process.readAllStandardOutput())
+            if framed:
+                success = success and result.startswith(greeting)
+                result = result[len(greeting):]
+            result = result.strip()
             process.deleteLater()
             valid = success and len(result) <= 19 and result.isdigit()
             self.send(18, key, result.decode('ascii') if valid else 'failed')
 
         def guard():
-            if process.bytesAvailable() > 32:
+            if process.bytesAvailable() > 32 + (len(greeting) if framed else 0):
                 process.kill()
 
         process.readyReadStandardOutput.connect(guard)
         process.finished.connect(lambda code,status: finish(code == 0 and status == C.QProcess.NormalExit))
         process.errorOccurred.connect(lambda error: finish(False) if error == C.QProcess.FailedToStart else None)
-        process.start(str(self.session.process.args[0]), ['--vela-ui-work',value])
+        process.start(str(self.session.process.args[0]), [] if framed else ['--vela-ui-work',value])
 
     def stop_job(self, key):
         process = self.jobs.pop(key,None)
