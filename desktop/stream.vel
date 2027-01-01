@@ -19,6 +19,7 @@ fn height() -> u64 { return ask("height") }
 fn milliseconds() -> u64 { return ask("clock") }
 fn reducedMotion() -> bool { return ask("reduced") == 1 }
 fn open(title: string, w: u64, h: u64) -> Result {
+    if arg(1) == "--vela-ui-work" { return failure("workers cannot open windows") }
     if w == 0 || h == 0 || w > 16384 || h > 16384 { return failure("invalid viewport") }
     send("open", title, text(w) + " " + text(h))
     return success("")
@@ -43,7 +44,14 @@ fn load(key: string) -> Result { send("load", key, "")
 fn save(key: string, value: string) -> Result { send("save", key, value)
     return success("") }
 fn uiService(op: string, key: string, value: string) -> Result {
-    if op == "capabilities" { return success("stream controls replay") }
+    if op == "task.start" || op == "task.cancel" || op == "capabilities" || op == "measure" || op == "text.width" || op == "text.metrics" || op == "text.ascent" || op == "text.wrap" || op == "text.trim" || op == "text.prefix" || op == "text.shape" || op == "text.carets" || op == "copy" || op == "paste" || op == "open" || op == "saveAs" || op == "alert" || op == "menu" || op == "closing" {
+        send("service", op + "\n" + key, value)
+        answer = reply()?
+        if answer.len == 0 { return failure("missing service response") }
+        body = slice(answer, 1, answer.len)?
+        if answer[0] != '1' { return failure(body) }
+        return success(body)
+    }
     if op == "minimum" {
         send(op, key, value)
         return success("")

@@ -1,0 +1,128 @@
+// Public: The model and outbox belong to one application. Handles survive
+// copies but expire at release. A slot may be reused with a new generation.
+struct Entity {
+    slot: u64
+    generation: u64
+}
+struct Work {
+    owner: Entity
+    ticket: u64
+}
+const stride = 4
+const subStride = 5
+
+fn create(mut model: vector, value: u64) -> Entity {
+    for i in 0..(model.len / stride) {
+        b = i * stride
+        if model[b+1] == 0 && model[b] != 0 - 1 {
+            model[b] = model[b] + 1
+            model[b+1] = 1
+            model[b+2] = value
+            model[b+3] = 0
+            return Entity(i, model[b])
+        }
+    }
+    id = model.len / stride
+    push(mut model, 1)
+    push(mut model, 1)
+    push(mut model, value)
+    push(mut model, 0)
+    return Entity(id, 1)
+}
+fn alive(model: vector, e: Entity) -> bool {
+    if e.slot >= model.len / stride { return false }
+    b = e.slot * stride
+    return model[b] == e.generation && model[b+1] != 0
+}
+fn read(model: vector, e: Entity) -> Result<u64> {
+    if !alive(model, e) { return failure("released entity") }
+    return success(model[e.slot * stride + 2])
+}
+
+// Public: Each subscription has an independent pending flag. Observers are
+// delivered once per batch in registration order, including after re-entry.
+fn observe(model: vector, mut listeners: vector, e: Entity, message: u64) -> Result<u64> {
+    if !alive(model, e) { return failure("released entity") }
+    if listeners.len == 0 { push(mut listeners, 0) }
+    if listeners[0] == 0 - 1 { return failure("subscription space exhausted") }
+    listeners[0] = listeners[0] + 1
+    token = listeners[0]
+    push(mut listeners, e.slot)
+    push(mut listeners, e.generation)
+    push(mut listeners, message)
+    push(mut listeners, token)
+    push(mut listeners, 0)
+    return success(token)
+}
+
+// The first word is the next token's predecessor. Stable compaction keeps
+// storage proportional to live subscriptions without reusing stale tokens.
+fn remove(mut listeners: vector, token: u64, e: Entity) {
+    if listeners.len == 0 { return }
+    dst = 1
+    for i in 0..(listeners.len / subStride) {
+        b = 1 + i * subStride
+        if token != 0 && listeners[b+3] == token { continue }
+        if token == 0 && listeners[b] == e.slot && listeners[b+1] == e.generation { continue }
+        if dst != b {
+            for j in 0..subStride { listeners[dst+j] = listeners[b+j] }
+        }
+        dst = dst + subStride
+    }
+    while listeners.len > dst { pop(mut listeners) }
+}
+fn unsubscribe(mut listeners: vector, token: u64) {
+    if token != 0 { remove(mut listeners, token, Entity(0,0)) }
+}
+fn release(mut model: vector, mut listeners: vector, e: Entity) -> bool {
+    if !alive(model, e) { return false }
+    model[e.slot * stride + 1] = 0
+    remove(mut listeners, 0, e)
+    return true
+}
+fn notify(model: vector, mut listeners: vector, e: Entity) -> Result {
+    if !alive(model, e) { return failure("released entity") }
+    for i in 0..(listeners.len / subStride) {
+        b = 1 + i * subStride
+        if listeners[b] == e.slot && listeners[b+1] == e.generation { listeners[b+4] = 1 }
+    }
+    return success("")
+}
+fn update(mut model: vector, mut listeners: vector, e: Entity, value: u64) -> Result {
+    before = read(model, e)?
+    if before == value { return success("") }
+    model[e.slot * stride + 2] = value
+    return notify(model, mut listeners, e)
+}
+fn drain(mut listeners: vector, mut messages: vector) {
+    for i in 0..(listeners.len / subStride) {
+        b = 1 + i * subStride
+        if listeners[b+4] == 1 {
+            push(mut messages, listeners[b+2])
+            listeners[b+4] = 0
+        }
+    }
+}
+
+// Public: Issue before dispatching work. Apply its result on the UI thread.
+// Replacement, cancellation and release invalidate outstanding completions.
+fn start(mut model: vector, e: Entity) -> Result<Work> {
+    if !alive(model, e) { return failure("released entity") }
+    k = e.slot * stride + 3
+    if model[k] >= (0 - 2) { return failure("ticket space exhausted") }
+    model[k] = (model[k] | 1) + 2
+    return success(Work(e, model[k]))
+}
+fn cancel(mut model: vector, job: Work) -> bool {
+    e = job.owner
+    if !alive(model, e) { return false }
+    k = e.slot * stride + 3
+    if model[k] != job.ticket || (job.ticket & 1) == 0 { return false }
+    model[k] = model[k] - 1
+    return true
+}
+fn complete(mut model: vector, mut listeners: vector, job: Work, value: u64) -> bool {
+    if !cancel(mut model, job) { return false }
+    result = update(mut model, mut listeners, job.owner, value)
+    return result.ok
+}

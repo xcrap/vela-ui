@@ -51,7 +51,7 @@ fn main() {
     window.open("Vela Admin", 1160, 718)?
     window.uiService("minimum", "320", "548")?
     capabilities = services.capabilities()?
-    appkit = contains(capabilities, "appkit")
+    guardClose = contains(capabilities, "appkit") || contains(capabilities, "closing")
     guarded = false
     window.bind("f", "find")?
     window.bind("k", "commands")?
@@ -100,18 +100,31 @@ fn main() {
     ids = vector()
     undo = vector()
     undoRestored = false
+    // Editing a draft, changing the page and selecting rows leave the
+    // sorted result unchanged. Only committed changes invalidate the data.
+    stale = true
+    lastQuery = q
+    lastWriter = writer
+    lastArchive = false
     prior = stringVector()
     frames = vector()
     while true {
         if s.dark { window.theme(desktop.Theme.Dark) }
         else { window.theme(desktop.Theme.Light) }
         q.size = pageSize
-        stories.find(rows, q, s.section == stories.Section.Archive, writer, mut ids)
+        archived = s.section == stories.Section.Archive
+        if stale || archived != lastArchive || writer != lastWriter || q.search != lastQuery.search || q.filter != lastQuery.filter || q.column != lastQuery.column || q.descending != lastQuery.descending {
+            stories.find(rows, q, archived, writer, mut ids)
+            stale = false
+            lastQuery = q
+            lastWriter = writer
+            lastArchive = archived
+        }
         bounds = table.page(q, ids.len)
         q.page = bounds.index
         v = stringVector()
         workspace.draw(mut v, s, d, q, writer, selection, rows, ids, marks, savedName, window.width())
-        if appkit {
+        if guardClose {
             pending = stories.pending(s.panel, rows, d)
             if pending != guarded {
                 services.interceptClose(pending)?
@@ -372,7 +385,10 @@ fn main() {
         if s.section != stories.Section.Overview && (queryChanged || key == "page.size" || key == "page.back" || key == "page.next") {
             window.scrollTo("bodyList", 0)?
         }
-        if changed { window.save("studio.catalog.v2", stories.pack(rows))? }
+        if changed {
+            stale = true
+            window.save("studio.catalog.v2", stories.pack(rows))?
+        }
         if store { preferences(s, savedName, saved, pageSize, savedWriter)? }
     }
 }

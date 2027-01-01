@@ -164,7 +164,7 @@ fn rail(mut v: stringVector, s: stories.Screen, p: theme.Palette, saved: string,
     desktop.end(mut v)
 }
 
-fn heading(mut v: stringVector, s: stories.Screen, p: theme.Palette, width: u64, saved: string) {
+fn heading(mut v: stringVector, s: stories.Screen, p: theme.Palette, width: u64, saved: string, filtered: bool, matches: u64) {
     narrow = width < 960
     gap = 12
     if width < 370 { gap = 8 }
@@ -197,6 +197,14 @@ fn heading(mut v: stringVector, s: stories.Screen, p: theme.Palette, width: u64,
     if narrow { points = 21 }
     kit.type(mut v, "page.title", headline, points, "bold", p.ink)
     if s.section == stories.Section.Saved { desktop.tooltip(mut v, saved) }
+    if filtered && width >= 680 && stories.library(s.section) {
+        results = text(matches) + " results"
+        if matches == 1 { results = "1 result" }
+        if matches == 0 { results = "No matches" }
+        kit.badge(mut v, "filter.results", results, p.active, p.wash)
+        desktop.size(mut v, 112, 26)
+        desktop.semantics(mut v, "AXStaticText", results)
+    }
     if stories.library(s.section) || s.section == stories.Section.Overview {
         kit.action(mut v, "new", "New story", "plus", kit.Style.Solid, p)
         desktop.size(mut v, 124, 36)
@@ -392,12 +400,14 @@ fn toolbar(mut v: stringVector, q: table.Query, writer: u64, s: stories.Screen, 
         if writer != 0 {
             desktop.foreground(mut v, p.active)
             desktop.border(mut v, p.active)
+            desktop.background(mut v, p.wash)
         }
         kit.dropdown(mut v, "filter", "Status", "All statuses\nPublished\nIn review\nDraft", q.filter, p)
         if !small { desktop.size(mut v, 136, 36) }
         if q.filter != 0 {
             desktop.foreground(mut v, p.active)
             desktop.border(mut v, p.active)
+            desktop.background(mut v, p.wash)
         }
         if !small {
             kit.action(mut v, "columns", "Columns", "rectangle.split.3x1", kit.Style.Outline, p)
@@ -903,7 +913,7 @@ fn draw(mut v: stringVector, s: stories.Screen, d: stories.Draft, q: table.Query
     if width < 370 { pad = 10 }
     desktop.column(mut v, "main", gap, pad)
     desktop.size(mut v, 0, desktop.grow)
-    heading(mut v, s, p, width, saved)
+    heading(mut v, s, p, width, saved, stories.filtered(q, writer), ids.len)
     if s.section == stories.Section.Overview { overview(mut v, rows, p, width) }
     else {
         visible = s

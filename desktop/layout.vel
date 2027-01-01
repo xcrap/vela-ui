@@ -30,13 +30,19 @@ fn subtract(a: u64, b: u64) -> u64 {
     return 0
 }
 
-fn validDimension(s: string) -> bool {
-    if s.len == 0 || s.len > 7 { return false }
+// Parse and validate in one pass. Nine decimal digits cannot wrap u64.
+// The sentinel is outside the complete range of valid dimensions.
+fn dimension(s: string) -> u64 {
+    if s.len == 0 || s.len > 9 { return ~0 }
+    value = 0
     for c in s {
-        if c < '0' || c > '9' { return false }
+        digit = c - '0'
+        if digit > 9 { return ~0 }
+        value = value * 10 + digit
     }
-    return desktop.number(s) <= desktop.grow
+    return value
 }
+fn validDimension(s: string) -> bool { return dimension(s) <= desktop.grow }
 
 fn indexTree(v: stringVector, mut f: vector) -> Result {
     if v.len == 0 || v.len % desktop.stride != 0 { return failure("expected a complete desktop view") }
@@ -58,8 +64,8 @@ fn indexTree(v: stringVector, mut f: vector) -> Result {
         }
         if key == "" { return failure("empty key for " + kind) }
         if contains(key, "\n") { return failure("newline in desktop key") }
-        if hasKey(keys, key) { return failure("duplicate desktop key: " + key) }
-        keys[key] = 1
+        before = keys.len
+        if internKey(mut keys, key) != before { return failure("duplicate desktop key: " + key) }
         if open.len == 0 && b != 0 { return failure("expected one root, found another at " + key) }
         if open.len > 0 {
             owner = open[open.len - 1]
@@ -71,12 +77,13 @@ fn indexTree(v: stringVector, mut f: vector) -> Result {
             push(mut open, b)
         }
         for j in 0..5 {
-            value = v[a + desktop.width + j]
-            if !validDimension(value) { return failure("invalid size at " + key) }
-            f[b + width + j] = desktop.number(value)
+            value = dimension(v[a + desktop.width + j])
+            if value > desktop.grow { return failure("invalid size at " + key) }
+            f[b + width + j] = value
         }
-        if v[a + desktop.reverse] == "" && b != 0 { f[b + direction] = f[f[b + parent] + direction] }
-        else { f[b + direction] = desktop.number(v[a + desktop.reverse]) }
+        if v[a + desktop.reverse] == "" {
+            if b != 0 { f[b + direction] = f[f[b + parent] + direction] }
+        } else { f[b + direction] = dimension(v[a + desktop.reverse]) }
         for k in desktop.flex..desktop.stride {
             entry = v[a + k]
             if entry != "" && !validDimension(entry) { return failure("invalid layout modifier at " + key) }
@@ -87,7 +94,8 @@ fn indexTree(v: stringVector, mut f: vector) -> Result {
                 return failure("reversed size limits at " + key)
             }
         }
-        if desktop.number(v[a + desktop.flex]) == 0 { return failure("zero weight at " + key) }
+        weight = v[a + desktop.flex]
+        if weight == "" || dimension(weight) == 0 { return failure("zero weight at " + key) }
         if f[b + tracks] == 0 { return failure("expected at least one grid column at " + key) }
         shortcut = v[a + desktop.hotkey]
         if shortcut != "" {
@@ -153,6 +161,11 @@ fn distribute(mode: u64, free: u64, i: u64, countNow: u64) -> u64 {
 fn measure(v: stringVector, mut f: vector, b: u64) {
     kind = kindAt(v, b)
     if kind == "end" { return }
+    a = b / stride * desktop.stride
+    if f[b+count] == 0 && f[b+pad] == 0 && v[a+desktop.fit] == "" &&
+       v[a+desktop.insetX] == "" && v[a+desktop.insetY] == "" &&
+       v[a+desktop.padRight] == "" && v[a+desktop.padBottom] == "" &&
+       kindAt(v, f[b+parent]) != "grid" { return }
     total = 0
     peak = 0
     across = 0
@@ -378,7 +391,9 @@ fn compute(v: stringVector, windowWidth: u64, windowHeight: u64, mut frames: vec
     }
     frames[w] = windowWidth
     frames[h] = windowHeight
-    for j in 0..(frames.len / stride) { arrange(v, mut frames, j * stride) }
+    for j in 0..(frames.len / stride) {
+        if frames[j*stride+count] != 0 { arrange(v, mut frames, j * stride) }
+    }
     return success("")
 }
 
@@ -391,7 +406,9 @@ fn reusable(v: stringVector, widthNow: u64, heightNow: u64, previous: stringVect
     for i in 0..(v.len / desktop.stride) {
         a = i * desktop.stride
         if previous[a] != v[a] || previous[a + desktop.id] != v[a + desktop.id] { return false }
-        if v[a + desktop.fit] != "" || v[a + desktop.trackKind] == "2" { return false }
+        if v[a + desktop.fit] != "" || kindAt(v, frames[i * stride + parent]) == "grid" {
+            if previous[a + desktop.name] != v[a + desktop.name] || previous[a + desktop.data] != v[a + desktop.data] { return false }
+        }
         if v[a] == "choice" || v[a] == "segments" || v[a] == "select" {
             if previous[a+desktop.name] != v[a+desktop.name] || previous[a+desktop.data] != v[a+desktop.data] { return false }
         }
@@ -406,10 +423,59 @@ fn reusable(v: stringVector, widthNow: u64, heightNow: u64, previous: stringVect
     return true
 }
 
+// Re-index changed frames to validate global constraints before committing.
+// Parent-relative geometry means a moved group can keep every child frame.
+// A change to a child's intrinsic size also dirties its ancestors.
+fn update(v: stringVector, widthNow: u64, heightNow: u64, mut previous: stringVector, mut frames: vector) -> Result<u64> {
+    if widthNow > desktop.grow || heightNow > desktop.grow { return failure("invalid viewport size") }
+    next = vector()
+    indexTree(v, mut next)?
+    countNow = next.len / stride
+    dirty = array(countNow)
+    compatible = previous.len == v.len && frames.len == next.len
+    i = countNow
+    while i != 0 {
+        i = i - 1
+        a = i * desktop.stride
+        b = i * stride
+        if !compatible || frames[b+parent] != next[b+parent] || frames[b+stop] != next[b+stop] || frames[b+direction] != next[b+direction] {
+            dirty[i] = 1
+        } else if kindAt(previous, frames[b+parent]) != kindAt(v, next[b+parent]) {
+            // Grid cells acquire an intrinsic width even without a fit flag.
+            dirty[i] = 1
+        } else if dirty[i] == 0 {
+            for j in 0..desktop.stride {
+                if previous[a+j] != v[a+j] {
+                    dirty[i] = 1
+                    break
+                }
+            }
+        }
+        if dirty[i] != 0 {
+            dirty[next[b+parent] / stride] = 1
+            measure(v, mut next, b)
+        } else {
+            for j in 0..stride { next[b+j] = frames[b+j] }
+        }
+    }
+    next[w] = widthNow
+    next[h] = heightNow
+    reused = 0
+    for j in 0..countNow {
+        b = j * stride
+        if dirty[j] == 0 && next[b+w] == frames[b+w] && next[b+h] == frames[b+h] {
+            if next[b+count] > 0 { reused = reused + 1 }
+        } else { arrange(v, mut next, b) }
+    }
+    clear(mut previous)
+    for entry in v { push(mut previous, entry) }
+    clear(mut frames)
+    for value in next { push(mut frames, value) }
+    return success(reused)
+}
+
 fn cached(v: stringVector, widthNow: u64, heightNow: u64, mut previous: stringVector, mut frames: vector) -> Result {
     if reusable(v, widthNow, heightNow, previous, frames) { return success("") }
-    clear(mut previous)
-    compute(v, widthNow, heightNow, mut frames)?
-    for entry in v { push(mut previous, entry) }
+    update(v, widthNow, heightNow, mut previous, mut frames)?
     return success("")
 }

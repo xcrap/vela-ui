@@ -58,15 +58,19 @@ const spread = 29
 const rise = 30
 const measureWidth = 31
 const fontSize = 32
-const grow = 1000000
+// Keep the flexible-size marker outside the supported scroll range.
+// At 24 points this accommodates over four million distinct rows.
+const grow = 100000000
 
 fn node(mut v: stringVector, kind: string, key: string, title: string, value: string, w: u64, h: u64) {
     push(mut v, kind)
     push(mut v, key)
     push(mut v, title)
     push(mut v, value)
-    push(mut v, text(w))
-    push(mut v, text(h))
+    if w == 0 { push(mut v, "0") }
+    else { push(mut v, text(w)) }
+    if h == 0 { push(mut v, "0") }
+    else { push(mut v, text(h)) }
     push(mut v, "0")
     push(mut v, "0")
     push(mut v, "1")
@@ -200,9 +204,11 @@ struct Range {
     below: u64
 }
 
-fn list(mut v: stringVector, key: string, rows: u64, rowHeight: u64, viewport: u64, offset: u64) -> Result<Range> {
+// Public: Use independently on each axis for a windowed grid. Return
+// overscanned indices and trailing space without allocating per item.
+fn visibleRange(rows: u64, rowHeight: u64, viewport: u64, offset: u64) -> Result<Range> {
     if rowHeight == 0 || rowHeight >= grow || viewport == 0 || viewport >= grow || rows > (grow - 1) / rowHeight {
-        return failure("invalid list dimensions at " + key)
+        return failure("invalid list dimensions")
     }
     extent = rows * rowHeight
     last = 0
@@ -213,10 +219,17 @@ fn list(mut v: stringVector, key: string, rows: u64, rowHeight: u64, viewport: u
     if first > 0 { first = first - 1 }
     limit = (top + viewport + rowHeight - 1) / rowHeight + 1
     if limit > rows { limit = rows }
+    return success(Range(first, limit, (rows - limit) * rowHeight))
+}
+
+fn list(mut v: stringVector, key: string, rows: u64, rowHeight: u64, viewport: u64, offset: u64) -> Result<Range> {
+    range = visibleRange(rows, rowHeight, viewport, offset)
+    if !range.ok { return failure(range.error + " at " + key) }
+    span = range.value
     scroll(mut v, key, 0, viewport)
     set(mut v, data, "virtual")
-    spacer(mut v, key + ".above", 0, first * rowHeight)
-    return success(Range(first, limit, (rows - limit) * rowHeight))
+    spacer(mut v, key + ".above", 0, span.first * rowHeight)
+    return success(span)
 }
 
 fn endList(mut v: stringVector, key: string, rows: Range) {
@@ -364,4 +377,24 @@ fn intrinsic(mut v: stringVector, widthPoints: u64, firstBaseline: u64) {
     set(mut v, measureWidth, text(widthPoints))
     baseline(mut v, firstBaseline)
     hug(mut v)
+}
+
+// Public: Select both axes before building a large sheet. Origin is the
+// bounded scroll position. Indices include one extra cell at each edge.
+struct Viewport {
+    rows: Range
+    columns: Range
+    x: u64
+    y: u64
+}
+fn viewport(rows: u64, columns: u64, cellW: u64, cellH: u64, w: u64, h: u64, x: u64, y: u64) -> Result<Viewport> {
+    vertical = visibleRange(rows, cellH, h, y)?
+    horizontal = visibleRange(columns, cellW, w, x)?
+    left = 0
+    if columns * cellW > w { left = columns * cellW - w }
+    top = 0
+    if rows * cellH > h { top = rows * cellH - h }
+    if x < left { left = x }
+    if y < top { top = y }
+    return success(Viewport(vertical, horizontal, left, top))
 }

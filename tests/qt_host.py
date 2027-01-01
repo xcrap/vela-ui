@@ -106,3 +106,56 @@ with subprocess.Popen(command_line,
             process.wait(timeout=5)
         except subprocess.TimeoutExpired:
             process.terminate()
+
+if not native:
+    with subprocess.Popen([PACKAGE/'ui', 'pipe', PACKAGE/'desktop/million.vel'],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
+        try:
+            window = qt.Surface(qt.Pipe(process))
+            window.show()
+            assert QTest.qWaitForWindowExposed(window, 5000)
+            scroller = window.nodes['rows']
+            bar = scroller.verticalScrollBar()
+            assert bar.maximum() == 8000000 - scroller.viewport().height()
+            bar.setValue(bar.maximum())
+            app.processEvents()
+            last = window.nodes['row.999999']
+            assert last.text() == 'Row 1000000' and last.height() == 24
+            assert last.y() + last.height() == 8000000 and len(window.nodes) < 32
+            bar.setValue(0)
+            app.processEvents()
+            assert window.nodes['row.0'].y() == 0
+            window.close()
+            print(app.platformName(), 'million-row round trip passed')
+        finally:
+            process.stdin.close()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.terminate()
+
+if not native and sys.platform != 'win32':
+    import tempfile
+    from host import build, Session
+    with tempfile.TemporaryDirectory() as temp:
+        path = Path(temp)
+        executable = build(PACKAGE/'desktop/tasks_test.vel',path)
+        fifo = path/'events'
+        os.mkfifo(fifo,0o600)
+        with subprocess.Popen([executable,fifo], stdout=subprocess.PIPE) as proc:
+            try:
+                session = Session(proc, fifo, 'qt')
+                window = qt.Surface(session)
+                window.show()
+                for _ in range(250):
+                    if window.nodes['result'].text() == '4999950000':
+                        break
+                    QTest.qWait(20)
+                assert window.nodes['result'].text() == '4999950000'
+                assert not session.jobs and not window.jobs
+                window.close()
+                assert proc.wait(timeout=5) == 0
+                print(app.platformName(), 'worker result and cancellation passed')
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()

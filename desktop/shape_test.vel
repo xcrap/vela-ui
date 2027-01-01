@@ -1,0 +1,22 @@
+import desktop
+import textstyle
+import window
+
+fn main() {
+    window.open("Text shaping", 480, 160)?
+    if textstyle.graphemes("é👩‍🚀日本", 2)? != "é👩‍🚀" { fail("grapheme split") }
+    bad = textstyle.shape("Hi", 0, 14)
+    if bad.ok { fail("empty line width") }
+    value = textstyle.shape("Vela مرحبا\nこんにちは Vela", 96, 16)?
+    starts = vector()
+    stops = vector()
+    textstyle.carets("Vela\n👩‍🚀日本", 120, 16, mut starts, mut stops)?
+    after = textstyle.vertical(starts, stops, textstyle.Caret(0, 0, 0), true)
+    if after.line != 1 || after.position != 5 { fail("next line") }
+    for i in 0..(stops.len/2) {
+        if stops[i*2] > 5 && stops[i*2] < 10 { fail("split emoji caret") }
+    }
+    v = stringVector()
+    desktop.label(mut v, "runs", value)
+    window.next(v)?
+}

@@ -67,6 +67,17 @@ Check a row, choose **Select all matches**, then uncheck one on another page. Ar
 
 The example starts with local sample data. The Mac app keeps edits and preferences in user defaults. Browser and Qt sessions keep them in memory. There is no remote CMS. See [the application guide](docs/desktop.md) for the architecture, portable hosts, mobile views and platform limits.
 
+### Add components to an existing project
+
+From the full workspace, choose components by name and install their Vela sources in an existing folder. Use `--json` on either command for tools.
+
+```sh
+./vela ui list
+./vela ui add button table typography --dir MyWindow
+```
+
+The [registry](portable/registry.py) resolves imports locally. Existing identical modules are reused. Conflicting files stop the installation before any writes. Keep your app's changes when updating components by reviewing the differences first.
+
 ### Your first window
 
 Create a project with an editable counter and the Vela modules next to it. The launcher refuses an existing destination. The copied modules are a snapshot of the installed package.
@@ -155,7 +166,7 @@ The [component module](desktop/desktop.vel) takes a mutable `stringVector` and a
 | `disabled`, `tooltip`, `shortcut` | Enable or disable a control, add help, or assign a button Return, Escape or Command plus a lowercase character. |
 | `canvas`, `ellipse`, `polygon`, `stroke` | Paint ordered shapes in a 0–1000 coordinate system with the origin at top left. Point strings alternate x and y values separated by spaces. |
 
-For a virtual list, call `desktop.list` with the row count, row height, viewport height and latest scroll offset. Iterate the returned half-open range, give every row the specified height, and end with `desktop.endList`. Keep selection in your model keyed by row identity. The range includes one extra row on either side when available. The current limit is below 1,000,000 points of total content height.
+For a virtual list, call `desktop.list` with the row count, row height, viewport height and latest scroll offset. Iterate the returned half-open range, give every row the specified height, and end with `desktop.endList`. Keep selection in your model keyed by row identity. The range includes one extra row on either side when available. Keep each logical extent below 100,000,000 points. Try [one million rows](desktop/million.vel), or use `desktop.viewport` to select both rows and columns.
 
 ### Events and effects
 
@@ -169,8 +180,12 @@ Use [`kit`](desktop/kit.vel) for application controls, [`theme`](desktop/theme.v
 
 ## Testing
 
+The [engine guide](docs/desktop.md#retained-layout-and-input) covers subtree reuse, hit testing, typed background work and text layout. On Apple Silicon, use `./vela ui bench --samples 11 --json .build/ui-frames.json` for headless stage timings. Choose a fresh report path. Use `./vela ui profile frames.json --hz 120` on an AppKit trace for measured frame budgets.
+
 ```sh
 ./vela run packages/vela-ui/desktop/desktop_test.vel
+./vela run packages/vela-ui/desktop/engine_test.vel
+python3 -B packages/vela-ui/tests/engine.py
 ./vela run packages/vela-ui/desktop/features.vel
 python3 -B packages/vela-ui/tests/desktop.py
 python3 -B packages/vela-ui/tests/ui.py

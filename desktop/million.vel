@@ -1,0 +1,24 @@
+import desktop
+import window
+
+fn main() {
+    window.open("Million-row list", 480, 600)?
+    offset = 0
+    previous = stringVector()
+    frames = vector()
+    while true {
+        v = stringVector()
+        rows = desktop.list(mut v, "rows", 1000000, 24, window.height(), offset)?
+        for i in rows.first..rows.limit {
+            desktop.label(mut v, "row." + text(i), "Row " + text(i + 1))
+            desktop.size(mut v, 0, 24)
+            if i % 2 == 0 { desktop.background(mut v, "263958") }
+            else { desktop.background(mut v, "314769") }
+            desktop.foreground(mut v, "FFFFFF")
+        }
+        desktop.endList(mut v, "rows", rows)
+        e = window.nextCached(v, mut previous, mut frames)?
+        if e.action == desktop.Action.Close { break }
+        if e.action == desktop.Action.Scroll { offset = e.number }
+    }
+}

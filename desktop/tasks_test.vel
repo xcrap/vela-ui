@@ -1,0 +1,34 @@
+import desktop
+import reactive
+import tasks
+import window
+
+fn count(n: u64) -> Result<u64> {
+    total = 0
+    for i in 0..n { total = total + i }
+    return success(total)
+}
+
+fn main() {
+    if tasks.worker(count) { return }
+    window.open("Tasks", 400, 180)?
+    model = vector()
+    listeners = vector()
+    pending = vector()
+    owner = reactive.create(mut model, 0)
+    reactive.observe(model, mut listeners, owner, 42)?
+    old = tasks.spawn(mut model, owner, 2000000)?
+    tasks.cancel(mut model, old)?
+    request = tasks.spawn(mut model, owner, 100000)?
+    while true {
+        v = stringVector()
+        desktop.label(mut v, "result", text(reactive.read(model, owner)?))
+        event = window.next(v)?
+        if event.action == desktop.Action.Close { break }
+        if tasks.receive(mut model, mut listeners, request, event)? {
+            reactive.drain(mut listeners, mut pending)
+            if pending.len != 1 || pending[0] != 42 || reactive.read(model, owner)? != 4999950000 { fail("worker result") }
+        }
+    }
+    if pending.len != 1 { fail("no completion") }
+}

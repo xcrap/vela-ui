@@ -139,12 +139,26 @@ function create(n) {
     el.append(box,document.createTextNode(''))
   }
 
-  if(kind==='scroll'&&n.value==='virtual') el.onscroll=()=>send(6,key,Math.round(el.scrollTop))
+  if(kind==='scroll') el.onscroll=()=>{
+    if(el.virtual)send(6,key,Math.round(el.scrollTop*el.logicalScale))
+  }
   if(n.style.modal) el.onclick=e=>{
     if(e.target===el&&!['1','3'].includes(el.dataset.dismiss))send(7,key,'backdrop')
   }
   if(n.style.pointer)pointer(el,key)
   return el
+}
+// Only skip patches to passive leaves. Form controls can have live platform
+// state that diverges from the model while the user is editing them.
+function patch(el,n) {
+  if(['label','caption','canvas','type','title','divider','space','icon'].includes(n.kind)){
+    const key=JSON.stringify(n)
+    const environment=state.theme+'|'+devicePixelRatio+'|'+reduced()
+    if(el.lastNode===key && el.environment===environment)return
+    update(el,n)
+    el.lastNode=key
+    el.environment=environment
+  }else update(el,n)
 }
 function update(el,n) {
   const {style:s,kind,title,value}=n
@@ -319,8 +333,20 @@ function render(next) {
     if(parent.children[index]!==el)parent.insertBefore(el,parent.children[index]||null)
     parents.set(parent,index+1)
     if(n.style.modal)modal=el
-    update(el,n)
-    el.dataset.shared=n.style.shared||''
+    if(n.kind==='scroll'){
+      el.virtual=n.value==='virtual'
+      el.logicalScale=el.virtual&&n.extent>8000000?(n.extent-n.h)/(8000000-n.h):1
+      el.style.overflowAnchor=el.virtual?'none':''
+    }
+    if(parent.logicalScale>1){
+      // Keep visible controls at their original sizes. Only the unused
+      // spacer range is compressed to fit browser layout coordinate limits.
+      const offset=parent.scrollTop
+      const start=n.y-Math.round(offset*parent.logicalScale)+offset
+      const y=Math.min(8000000,Math.max(0,start))
+      patch(el,{...n,y,h:Math.max(0,Math.min(start+n.h,8000000)-y)})
+    }else patch(el,n)
+    if((el.dataset.shared||'')!==(n.style.shared||''))el.dataset.shared=n.style.shared||''
     const old=before.get(n.style.shared)
     if(old && n.style.animate){
       const box=el.getBoundingClientRect()
@@ -333,7 +359,10 @@ function render(next) {
     }
   }
   for(const [key,el] of views)if(!keep.has(key)){el.remove();views.delete(key)}
-  for(const el of views.values())el.inert=!!modal&&!el.contains(modal)&&!modal.contains(el)
+  if(modal||prior)for(const el of views.values()){
+    const inert=!!modal&&!el.contains(modal)&&!modal.contains(el)
+    if(el.inert!==inert)el.inert=inert
+  }
   if(modal!==prior)dismiss(false)
   if(modal&&!prior){returnFocus=focused;modal.querySelector('input,button,select')?.focus()}
   if(!modal&&prior)returnFocus?.focus()
@@ -341,7 +370,7 @@ function render(next) {
     if(op==='focus'||op==='axFocus'){const target=views.get(key);if(target){if(op==='axFocus')target.tabIndex=-1;target.focus()}}
     if(op==='announce')news.textContent=value
     if(op==='fullscreen')root.requestFullscreen().catch(()=>{})
-    if(op==='scroll')views.get(key)?.scrollTo(0,+value)
+    if(op==='scroll')views.get(key)?.scrollTo(0,+value/(views.get(key).logicalScale||1))
     if(['cancel','frame','after'].includes(op)) {
       clearTimeout(timers.get(key))
       if(op==='after')timers.set(key,setTimeout(()=>send(3,key),+value))

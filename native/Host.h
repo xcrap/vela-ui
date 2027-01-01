@@ -53,6 +53,7 @@ typedef NS_ENUM(NSUInteger, VUIAction) {
 @property NSMutableDictionary<NSString *, NSMutableArray *> *stackOrder;
 @property NSMutableArray<NSArray *> *events;
 @property NSMutableDictionary<NSString *, NSTimer *> *timers;
+@property NSMutableDictionary<NSString *, NSTask *> *jobs;
 @property NSArray *current;
 @property NSString *focus;
 @property BOOL started;
@@ -62,7 +63,8 @@ typedef NS_ENUM(NSUInteger, VUIAction) {
 @property NSMutableDictionary *composition, *sharedFrames;
 @property NSPoint lastPoint;
 @property NSMutableDictionary *deadlines;
-@property uint64_t frameStart;
+@property uint64_t frameStart, layoutStart, layoutMicros, coalescedTicks;
+@property BOOL reusedLayout;
 @property NSString *inspection;
 @property NSBitmapImageRep *inspectionBitmap;
 @property NSArray *steps;

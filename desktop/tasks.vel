@@ -1,0 +1,48 @@
+import desktop
+import reactive
+import window
+
+// Public: Call at the start of main, before opening a window. A worker
+// receives a public numeric input, never a borrowed pointer to UI state.
+// Reserve stdout for the result. A worker cannot open its own UI.
+fn worker(run: fn(u64) -> Result<u64>) -> bool {
+    if arg(1) != "--vela-ui-work" { return false }
+    input = desktop.number(arg(2))
+    if text(input) != arg(2) { fail("invalid task input") }
+    result = run(input)
+    if !result.ok { print("failed") }
+    else { print(text(result.value)) }
+    return true
+}
+
+fn key(job: reactive.Work) -> string {
+    return "ui.task." + text(job.owner.slot) + "." + text(job.owner.generation) + "." + text(job.ticket)
+}
+
+// Public: Use one entity store per window. The host runs the same compiled
+// program in a child process. Replacing a request retires its previous ticket.
+fn spawn(mut model: vector, owner: reactive.Entity, input: u64) -> Result<reactive.Work> {
+    if input > 9223372036854775807 { return failure("task argument out of range") }
+    job = reactive.start(mut model, owner)?
+    result = window.uiService("task.start", key(job), text(input))
+    if !result.ok {
+        reactive.cancel(mut model, job)
+        return failure(result.error)
+    }
+    return success(job)
+}
+
+fn cancel(mut model: vector, job: reactive.Work) -> Result {
+    if !reactive.cancel(mut model, job) { return success("") }
+    return window.uiService("task.cancel", key(job), "")
+}
+
+fn receive(mut model: vector, mut listeners: vector, job: reactive.Work, e: desktop.Event) -> Result<bool> {
+    if e.action != desktop.Action.Wake || e.key != key(job) { return success(false) }
+    value = desktop.number(e.value)
+    if text(value) != e.value {
+        if reactive.cancel(mut model, job) { return failure("background task failed or returned an out-of-range value") }
+        return success(false)
+    }
+    return success(reactive.complete(mut model, mut listeners, job, value))
+}

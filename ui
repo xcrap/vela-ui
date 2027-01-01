@@ -5,6 +5,10 @@ pkg=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH= cd -- "$pkg/../.." && pwd)
 usage() {
     echo 'packages/vela-ui/ui new DIRECTORY'
+    echo 'packages/vela-ui/ui profile TRACE.json [--hz 120]'
+    echo 'packages/vela-ui/ui bench [--samples N] [--json OUTPUT]'
+    echo 'packages/vela-ui/ui list [--json]'
+    echo 'packages/vela-ui/ui add NAME... [--dir PROJECT]'
     echo 'packages/vela-ui/ui wasm VIEW.vel [--model MODEL.vel] -o DIRECTORY'
     echo 'packages/vela-ui/ui windows FILE.vel -o DIRECTORY'
     echo 'packages/vela-ui/ui audit TREE.json [--pixels] [--strict]'
@@ -16,6 +20,11 @@ usage() {
 }
 fail() { echo "vela-ui: $*" >&2; exit 2; }
 case "${1-}" in -h|--help) usage; exit 0 ;; esac
+case "${1-}" in
+    profile) shift; exec python3 -B "$pkg/portable/frame_profile.py" "$@" ;;
+    bench) shift; exec python3 -B "$pkg/portable/benchmark.py" "$@" ;;
+    list|add) exec python3 -B "$pkg/portable/registry.py" "$@" ;;
+esac
 [ "$#" -ge 2 ] || { usage >&2; exit 2; }
 case "$1" in
     new)
@@ -23,7 +32,7 @@ case "$1" in
         dest=$2
         case "$dest" in /*) ;; *) dest=$PWD/$dest ;; esac
         mkdir "$dest" || fail "choose a new directory"
-        for name in animation controls desktop display document flow inspect keyboard kit layout motion notice path platform rowindex services session surface table terminal textedit textstyle theme typed vault wasm window; do
+        for name in animation controls desktop display document flow inspect keyboard kit layout motion notice path platform reactive rowindex scene services session surface table tasks terminal textedit textstyle theme typed vault wasm window; do
             cp "$pkg/desktop/$name.vel" "$dest/$name.vel"
         done
         printf '%s\n' 'enum App { Ignore, Add, Reset }' 'enum Child { Increment, Clear }' > "$dest/messages.vel"

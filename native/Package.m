@@ -121,12 +121,76 @@ CALL(uiFocus, (const char *key), (key))
 CALL(uiAfter, (const char *key, uint64_t milliseconds), (key, milliseconds))
 CALL(uiFullscreen, (void), ())
 CALL(uiQuit, (void), ())
-CALL(uiBegin, (uint64_t reuse), (reuse))
+CALL(uiLayoutStart, (void), ())
+uint64_t VUIBridge_uiNanoseconds(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
+extern void vx_ext_uiBegin(uint64_t);
+static size_t used;
+void VUIBridge_uiBegin(uint64_t reuse) {
+    used = 0;
+    callMain(^{ vx_ext_uiBegin(reuse); });
+}
 RESULT(uiMount, (const char *kind, const char *key, const char *parent, const char *label,
                          const char *value, uint64_t x, uint64_t y, uint64_t w, uint64_t h,
                          uint64_t content, const char *tint, const char *fill, const char *shortcut,
                          const char *tip, const char *disabled, const char *options), (kind, key, parent, label, value, x, y, w, h, content, tint, fill, shortcut, tip, disabled, options))
 CALL(uiPresent, (void), ())
+
+// A frame has one producer. Retain bytes, never borrowed Vela pointers,
+// across calls that may collect the managed arena. An aligned record plus
+// eleven terminated strings is replayed synchronously on the main thread.
+typedef struct {
+    uint64_t x, y, w, h, content;
+    size_t offsets[11], next;
+} Mount;
+static char *batch;
+static size_t capacity;
+vx_result VUIBridge_uiStage(const char *kind, const char *key, const char *parent,
+        const char *label, const char *value, uint64_t x, uint64_t y, uint64_t w,
+        uint64_t h, uint64_t content, const char *tint, const char *fill,
+        const char *shortcut, const char *tip, const char *disabled, const char *options) {
+    const char *strings[] = {kind,key,parent,label,value,tint,fill,shortcut,tip,disabled,options};
+    Mount record = {.x=x,.y=y,.w=w,.h=h,.content=content};
+    size_t end = used + sizeof record;
+    size_t lengths[11];
+    for (size_t i=0; i<11; i++) {
+        lengths[i] = strlen(strings[i])+1;
+        record.offsets[i] = end;
+        if (__builtin_add_overflow(end,lengths[i],&end) || end > SIZE_MAX/2-8)
+            return managed(vx_error("UI frame too large"));
+    }
+    record.next = (end+7) & ~(size_t)7;
+    if (record.next > capacity) {
+        char *larger = realloc(batch, record.next * 2);
+        if (!larger) return managed(vx_error("cannot allocate UI frame"));
+        batch = larger;
+        capacity = record.next * 2;
+    }
+    memcpy(batch+used,&record,sizeof record);
+    for (size_t i=0; i<11; i++) memcpy(batch+record.offsets[i],strings[i],lengths[i]);
+    used = record.next;
+    return managed(vx_ok("",0));
+}
+
+vx_result VUIBridge_uiCommit(void) {
+    __block vx_result result = {0};
+    callMain(^{
+        for (size_t i=0; i<used;) {
+            const Mount *m = (const Mount *)(batch+i);
+            const size_t *s = m->offsets;
+            result = vx_ext_uiMount(batch+s[0], batch+s[1], batch+s[2], batch+s[3], batch+s[4],
+                m->x, m->y, m->w, m->h, m->content, batch+s[5], batch+s[6], batch+s[7],
+                batch+s[8], batch+s[9], batch+s[10]);
+            if (result.error) { host.rendering = NO; return; }
+            free((void *)result.value);
+            result.value = NULL;
+            i = m->next;
+        }
+        vx_ext_uiPresent();
+    });
+    used = 0;
+    if (capacity > 8 * 1024 * 1024) { free(batch); batch = NULL; capacity = 0; }
+    return managed(result);
+}
 RESULT(uiKey, (void), ())
 RESULT(uiValue, (void), ())
 NUMBER(uiClock, (void), ())

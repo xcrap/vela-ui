@@ -1,0 +1,315 @@
+// CPU-side construction, layout and clipped display-list generation.
+// Host text shaping, platform widget mounting and presentation are separate.
+import desktop
+import layout
+import document
+import micro
+import motion
+import scene
+
+
+fn pick(i: u64, a: string, b: string, c: string, d: string) -> string {
+    if i % 4 == 0 { return a }
+    if i % 4 == 1 { return b }
+    if i % 4 == 2 { return c }
+    return d
+}
+
+fn dashboard(mut v: stringVector, rows: u64, hover: u64, selected: u64) {
+    desktop.scroll(mut v, "orders", 0, desktop.grow)
+    desktop.node(mut v, "label", "heading", "Order       Customer       Status       Progress       Amount", "", 0, 40)
+    desktop.background(mut v, "F1F5F9")
+    for i in 0..rows {
+        key = "order." + text(i)
+        desktop.row(mut v, key, 0)
+        desktop.size(mut v, 0, 44)
+        desktop.edges(mut v, 0, 16, 0, 16)
+        desktop.clickable(mut v)
+        if i == hover || i == selected { desktop.background(mut v, "F5F5FF") }
+        else { desktop.background(mut v, "FFFFFF") }
+        desktop.node(mut v, "label", key + ".id", "#" + text(10000+i), "", 120, 21)
+        desktop.row(mut v, key + ".customer", 10)
+        desktop.size(mut v, 260, 28)
+        desktop.node(mut v, "label", key + ".avatar", pick(i,"AL","GH","AT","ED"), "", 28, 28)
+        desktop.background(mut v, pick(i,"6366F1","F59E0B","10B981","EF4444"))
+        desktop.radius(mut v, 14)
+        desktop.label(mut v, key + ".name", pick(i,"Ada Lovelace","Grace Hopper","Alan Turing","Edsger Dijkstra"))
+        desktop.end(mut v)
+        desktop.row(mut v, key + ".status", 0)
+        desktop.size(mut v, 140, 22)
+        desktop.node(mut v, "label", key + ".pill", pick(i,"Paid","Pending","Refunded","Shipped"), "", 90, 22)
+        desktop.background(mut v, "E0F2FE")
+        desktop.radius(mut v, 11)
+        desktop.end(mut v)
+        desktop.row(mut v, key + ".progress", 0)
+        desktop.size(mut v, 200, 6)
+        desktop.progress(mut v, key + ".bar", "Progress", i*13%100)
+        desktop.size(mut v, 160, 6)
+        desktop.end(mut v)
+        cents = text(i%100)
+        if i%100 < 10 { cents = "0" + cents }
+        desktop.label(mut v, key + ".amount", "$" + text(20+i*7%900) + "." + cents)
+        desktop.end(mut v)
+    }
+    desktop.end(mut v)
+}
+
+fn listScene(mut v: stringVector, total: u64, height: u64, viewport: u64, offset: u64, virtual: bool) -> Result {
+    span = desktop.Range(0, total, 0)
+    if virtual { span = desktop.list(mut v, "list", total, height, viewport, offset)? }
+    else { desktop.scroll(mut v, "list", 0, viewport) }
+    for i in span.first..span.limit {
+        desktop.node(mut v, "label", text(i), "Row " + text(i + 1), "", 0, height)
+        if i % 2 == 0 { desktop.background(mut v, "263958") }
+        else { desktop.background(mut v, "314769") }
+        desktop.foreground(mut v, "FFFFFF")
+    }
+    if virtual { desktop.endList(mut v, "list", span) }
+    else { desktop.end(mut v) }
+    return success("")
+}
+
+fn gridScene(mut v: stringVector, virtual: bool, tick: u64) {
+    desktop.scroll(mut v, "sheet", 0, desktop.grow)
+    first = 0
+    count = 260
+    if virtual {
+        first = tick % 233
+        count = 28
+        desktop.spacer(mut v, "before", 0, first * 28)
+    }
+    desktop.grid(mut v, "grid", 50, 0)
+    for i in (first*50)..((first+count)*50) {
+        desktop.node(mut v, "label", text(i), text(i%100), "", 64, 28)
+        if i%11 == 0 { desktop.background(mut v, "243D6B") }
+        else { desktop.background(mut v, "0D0F13") }
+    }
+    desktop.end(mut v)
+    if virtual { desktop.spacer(mut v, "after", 0, (260-first-count)*28) }
+    desktop.end(mut v)
+}
+
+fn workspace(mut v: stringVector, lines: stringVector, task: string, tick: u64) -> Result {
+    desktop.row(mut v, "workspace", 0)
+    for j in 0..4 {
+        key = "pane." + text(j)
+        start = 0
+        count = lines.len
+        row = 19
+        if task == "font_zoom" { row = 11 + tick % 10 }
+        if j == 0 { count = 600 }
+        if j == 3 { count = 24 }
+        if task == "editor_scroll" && j == 1 { start = tick * 3 % 1900 }
+        if task == "project_panel_navigation" && j == 0 { start = tick % 500 }
+        desktop.column(mut v, key, 0, 0)
+        desktop.size(mut v, 0, desktop.grow)
+        if j == 0 { desktop.size(mut v, 260, desktop.grow) }
+        if j == 3 { desktop.size(mut v, 344, desktop.grow) }
+        if j == 1 || j == 2 {
+            desktop.row(mut v, key + ".tabs", 2)
+            for tab in 0..7 { desktop.button(mut v, key + ".tab." + text(tab), "File " + text(tab+1)) }
+            desktop.end(mut v)
+        }
+        span = desktop.list(mut v, key + ".rows", count, row, 1046, start * row)?
+        for i in span.first..span.limit {
+            label = lines[i]
+            if j == 0 { label = "chapter_" + text(i) + ".vel" }
+            if j == 3 {
+                label = "Message " + text(i)
+                if i == 23 && task == "agent_streaming" { label = label + " · " + text(tick) }
+            }
+            if j == 1 && i == 5 {
+                if task == "cursor_blink" && tick % 2 == 1 { label = label + "|" }
+                if task == "typing" { label = label + text(tick) }
+            }
+            desktop.node(mut v, "label", key + "." + text(i), label, "", 0, row)
+            if task == "font_zoom" { desktop.font(mut v, row, "mono") }
+            if task == "hover" && j == 0 && i == tick%30 { desktop.background(mut v, "263958") }
+        }
+        desktop.endList(mut v, key + ".rows", span)
+        if j == 1 && task == "typing" {
+            desktop.select(mut v, "completion", "print\nprogress\nprofile", tick%3)
+        }
+        desktop.end(mut v)
+    }
+    desktop.end(mut v)
+    return success("")
+}
+
+fn tiles(mut v: stringVector) {
+    desktop.grid(mut v, "cards", 4, 12)
+    for i in 0..48 {
+        key = "card." + text(i)
+        desktop.column(mut v, key, 6, 12)
+        desktop.background(mut v, "16344F")
+        desktop.radius(mut v, 8)
+        desktop.row(mut v, key+".header", 6)
+        desktop.label(mut v, key+".title", "Service node " + text(i))
+        desktop.caption(mut v, key+".badge", "OK-" + text(100+i))
+        desktop.end(mut v)
+        desktop.label(mut v, key+".description", "Service timing, throughput and cache health for node " + text(i))
+        desktop.wrap(mut v, 2)
+        desktop.end(mut v)
+    }
+    desktop.end(mut v)
+}
+
+fn churn(mut v: stringVector, mut ids: vector, mut names: stringVector, tick: u64) -> Result {
+    // Drop item 3 and insert at 1 without shifting the unchanged suffix.
+    ids[3] = ids[2]
+    ids[2] = ids[1]
+    ids[1] = ids.len + tick
+    push(mut names, "Inserted stream record " + text(ids[1]))
+    old = ids[0]
+    ids[0] = ids[5]
+    ids[5] = old
+    item = ids[tick * 3 % 12]
+    names[item] = "Record " + text(item) + " updated at " + text(tick)
+    span = desktop.list(mut v, "stream", ids.len, 34, 760, 0)?
+    for i in span.first..span.limit {
+        key = ids[i]
+        desktop.node(mut v, "label", text(key), names[key], "", 0, 34)
+    }
+    desktop.endList(mut v, "stream", span)
+    return success("")
+}
+
+fn split(mut v: stringVector, width: u64) {
+    desktop.row(mut v, "split", 0)
+    desktop.scroll(mut v, "main", 4, desktop.grow)
+    for i in 0..120 {
+        key = "event." + text(i)
+        desktop.column(mut v, key, 4, 8)
+        desktop.label(mut v, key+".title", "Timeline message " + text(i))
+        desktop.caption(mut v, key+".detail", "Updated transform for step " + text(i))
+        desktop.caption(mut v, key+".tag", pick(i,"read","edit","bash","grep"))
+        desktop.end(mut v)
+    }
+    desktop.end(mut v)
+    desktop.scroll(mut v, "panel", 2, desktop.grow)
+    desktop.size(mut v, width + 1, desktop.grow)
+    for i in 0..80 {
+        key = "file." + text(i)
+        desktop.row(mut v, key, 4)
+        desktop.label(mut v, key+".path", "src/module_" + text(i) + ".vel")
+        desktop.caption(mut v, key+".diff", "+" + text(i*7%90+3))
+        desktop.caption(mut v, key+".bytes", text(128+i*16) + "B")
+        desktop.end(mut v)
+    }
+    desktop.end(mut v)
+    desktop.end(mut v)
+}
+
+fn main() {
+    task = arg(1)
+    count = desktop.number(arg(2))
+    samples = desktop.number(arg(3))
+    if samples == 0 || samples > 10000 || count > 1000000 { fail("invalid benchmark size") }
+    if contains(task, "micro_") {
+        micro.run(task, samples)?
+        return
+    }
+    offsets = dict()
+    ids = vector()
+    names = stringVector()
+    spring = motion.rest(0.0)
+    source = ""
+    if task == "churn" {
+        for i in 0..10000 {
+            push(mut ids, i)
+            push(mut names, "Event stream record " + text(i))
+        }
+    }
+    if task == "edit" {
+        for i in 0..48 { source = source + micro.paragraph() + "\n" }
+    }
+    doc = document.Document(source, 0)
+    v = stringVector()
+    f = vector()
+    commands = vector()
+    lines = stringVector()
+    if count == 0 {
+        for i in 0..2000 { push(mut lines, "let value_" + text(i) + " = source.read(index)") }
+    }
+    offset = 0
+    width = 1280
+    height = 800
+    selected = 0-1
+    for tick in 0..(samples+3) {
+        begin = micro.uiNanoseconds()
+        retained = task == "compile" || task == "static"
+        if !retained || tick == 0 { clear(mut v) }
+        if retained {
+            if tick == 0 {
+                if task == "compile" { dashboard(mut v, count, 0-1, 0-1) }
+                else {
+                    height = 820
+                    tiles(mut v)
+                }
+            }
+        } else if task == "interactive" {
+            height = count * 20
+            micro.targets(mut v, count, false)
+        } else if task == "churn" {
+            width = 1120
+            height = 760
+            churn(mut v, mut ids, mut names, tick)?
+        } else if task == "split" {
+            width = 1520
+            height = 998
+            goal = 440.0
+            if tick/30%2 == 1 { goal = 0.0 }
+            spring = motion.advance(spring, goal, 16, 300, 1.0, false)
+            split(mut v, u64(spring.position))
+        } else if task == "edit" {
+            width = 820
+            height = 900
+            at = source.len / 2
+            if tick % 2 == 0 { doc = document.splice(doc, document.Change(doc.revision,at,at,"a"))? }
+            else { doc = document.splice(doc, document.Change(doc.revision,at,at+1,""))? }
+            if tick % 2 == 1 && doc.value != source { fail("edit changed document") }
+            desktop.editor(mut v, "document", "Editor", doc.value, height)
+        } else if task == "uniform" {
+            offset = offset + 72
+            listScene(mut v, count, 24, 800, offset, true)?
+        } else if task == "eager" || task == "virtual" {
+            width = 1120
+            height = 760
+            if count == 10000 { width = width + tick%2*80 }
+            listScene(mut v, count, 34, height, 0, task == "virtual")?
+        } else if task == "grid" || task == "grid_virtual" {
+            width = 3200
+            height = 760
+            if task == "grid_virtual" { offset = tick%233*28 }
+            gridScene(mut v, task == "grid_virtual", tick)
+        } else if count == 0 {
+            width = 1728
+            height = 1080
+            if task == "window_resize" { width = width - tick%16 * 10 }
+            workspace(mut v, lines, task, tick)?
+        } else {
+            hover = 0-1
+            if task == "hover" { hover = 2 + (tick+1)%2 }
+            if task == "scroll" {
+                if (tick+1)/4%2 == 0 { offset = offset + 10 }
+                else { offset = layout.subtract(offset, 10) }
+            }
+            if task == "click" { selected = tick % 17 }
+            dashboard(mut v, count, hover, selected)
+        }
+        built = micro.uiNanoseconds()
+        if !retained || tick == 0 { layout.compute(v, width, height, mut f)? }
+        placed = micro.uiNanoseconds()
+        offsets[v[desktop.id]] = offset
+        if task == "editor_scroll" { offsets["pane.1.rows"] = tick * 3 % 1900 * 19 }
+        if task == "project_panel_navigation" { offsets["pane.0.rows"] = tick % 500 * 19 }
+        scene.compile(v, f, offsets, mut commands)?
+        finish = micro.uiNanoseconds()
+        if task == "interactive" && (commands.len != (2*count+1)*scene.stride || scene.pick(v, commands, 10, 50, true) != "row.2") { fail("row pick order") }
+        if commands.len == 0 || f[layout.w] != width || f[layout.h] != height { fail("invalid scene") }
+        if task == "uniform" && f[layout.natural] != 24000000 { fail("invalid list extent") }
+        if tick >= 3 {
+            print(text(built-begin) + " " + text(placed-built) + " " + text(finish-placed) + " " + text(commands.len/scene.stride) + " " + text(f[layout.natural]))
+        }
+    }
+}

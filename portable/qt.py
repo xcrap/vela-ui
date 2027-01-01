@@ -134,6 +134,8 @@ class Surface(W.QWidget):
         self.session = session
         self.nodes, self.kinds, self.timers = {}, {}, {}
         self.keys = []
+        self.menus = {}
+        self.jobs = {}
         self.modal = ''
         self.painting = True
         state = session.state
@@ -152,9 +154,58 @@ class Surface(W.QWidget):
         if not self.painting:
             self.send(4)
 
+    def panel(self, op, key, value):
+        if op == 'alert':
+            ok = W.QMessageBox.question(self, self.windowTitle(), value) == W.QMessageBox.Yes
+            self.send(2, key, int(ok))
+        else:
+            choose = W.QFileDialog.getOpenFileName if op == 'open' else W.QFileDialog.getSaveFileName
+            self.send(15, key, choose(self, self.windowTitle(), value)[0])
+
+    def start_job(self, key, value):
+        process = C.QProcess(self)
+        self.jobs[key] = process
+        process.setStandardInputFile(C.QProcess.nullDevice())
+        process.setStandardErrorFile(C.QProcess.nullDevice())
+
+        def finish(success):
+            if self.jobs.get(key) is not process:
+                return
+            self.jobs.pop(key)
+            self.session.jobs.discard(key)
+            result = bytes(process.readAllStandardOutput()).strip()
+            process.deleteLater()
+            valid = success and len(result) <= 19 and result.isdigit()
+            self.send(18, key, result.decode('ascii') if valid else 'failed')
+
+        def guard():
+            if process.bytesAvailable() > 32:
+                process.kill()
+
+        process.readyReadStandardOutput.connect(guard)
+        process.finished.connect(lambda code,status: finish(code == 0 and status == C.QProcess.NormalExit))
+        process.errorOccurred.connect(lambda error: finish(False) if error == C.QProcess.FailedToStart else None)
+        process.start(str(self.session.process.args[0]), ['--vela-ui-work',value])
+
+    def stop_job(self, key):
+        process = self.jobs.pop(key,None)
+        if process:
+            process.kill()
+            process.waitForFinished(1000)
+            process.deleteLater()
+
     def closeEvent(self, event):
+        if self.session.state.get('closing') and not self.session.state.get('closed'):
+            event.ignore()
+            self.send(17, '', 'window')
+            return
         if not self.session.state.get('closed'):
             self.session.event(action=5)
+        for key in list(self.jobs):
+            self.stop_job(key)
+        for timer in self.timers.values():
+            timer.stop()
+        self.timers.clear()
         event.accept()
 
     def eventFilter(self, widget, event):
@@ -212,7 +263,8 @@ class Surface(W.QWidget):
             widget.widget().setAutoFillBackground(False)
             widget.setHorizontalScrollBarPolicy(C.Qt.ScrollBarAlwaysOff)
             if node['value'] == 'virtual':
-                widget.verticalScrollBar().valueChanged.connect(lambda x: self.send(6, key, x))
+                widget.verticalScrollBar().valueChanged.connect(
+                    lambda x: self.send(6, key, round(x * getattr(widget, 'logicalScale', 1))))
         elif kind == 'canvas':
             widget = W.QFrame(parent) if gpu_api else Canvas(parent)
         else:
@@ -234,7 +286,14 @@ class Surface(W.QWidget):
         elif hasattr(widget, 'velaKeys'):
             widget.removeEventFilter(self)
             del widget.velaKeys
-        widget.setGeometry(n['x'], n['y'], n['w'], n['h'])
+        top, height = n['y'], n['h']
+        parent = self.nodes.get(n['parent'])
+        if isinstance(parent, W.QScrollArea) and getattr(parent, 'logicalScale', 1) > 1:
+            scroll = parent.verticalScrollBar().value()
+            start = top - (round(scroll * parent.logicalScale) - scroll)
+            top = max(0, min(start, 8000000))
+            height = max(0, min(start + height, 8000000) - top)
+        widget.setGeometry(n['x'], top, n['w'], height)
         widget.setToolTip(n['tip'] if sys.platform == 'darwin' else n['tip'].replace('⌘', 'Ctrl+'))
         widget.setAccessibleName(s.get('label',title) or n['key'])
         widget.setEnabled(not n['disabled'])
@@ -272,7 +331,10 @@ class Surface(W.QWidget):
                 widget.model().item(ix).setEnabled(bit!='1')
             widget.setPlaceholderText(title)
         elif isinstance(widget, W.QScrollArea):
-            widget.widget().resize(n['w'], max(n['h'], n['extent']))
+            extent = max(n['h'], n['extent'])
+            physical = min(extent, 8000000) if value == 'virtual' else extent
+            widget.logicalScale = (extent-n['h'])/(physical-n['h']) if physical < extent else 1
+            widget.widget().resize(n['w'], physical)
         elif isinstance(widget, Canvas):
             widget.picture = value
             widget.update()
@@ -297,7 +359,8 @@ class Surface(W.QWidget):
         if gpu_api:
             widget.decoration = (bg,edge,corner,value if kind == 'canvas' else '')
             bg = edge = 'transparent'
-        widget.setStyleSheet(f'#node{{color:{ink};background-color:{bg};border:1px solid {edge};'
+        border = 0 if kind == 'scroll' and value == 'virtual' else 1
+        widget.setStyleSheet(f'#node{{color:{ink};background-color:{bg};border:{border}px solid {edge};'
                              f'border-radius:{corner}px;font-size:{font}px;font-weight:{weight};{align}}}'
                              f'QPushButton#node:hover{{background:{hover};}}'
                              'QPushButton#node:disabled{color:#85919a;}'
@@ -373,7 +436,7 @@ class Surface(W.QWidget):
             if op == 'focus' and key in self.nodes:
                 self.nodes[key].setFocus()
             elif op == 'scroll' and key in self.nodes:
-                self.nodes[key].verticalScrollBar().setValue(int(value))
+                self.nodes[key].verticalScrollBar().setValue(round(int(value)/self.nodes[key].logicalScale))
             elif op in ('cancel','after','frame'):
                 if key in self.timers:
                     self.timers.pop(key).stop()
@@ -382,6 +445,22 @@ class Surface(W.QWidget):
                     timer.setSingleShot(op == 'after')
                     timer.timeout.connect(lambda k=key,a=3 if op=='after' else 16: self.send(a,k))
                     timer.start(int(value) if op == 'after' else max(4,1000//max(1,int(value))))
+            elif op == 'task.start':
+                self.start_job(key, value)
+            elif op == 'task.cancel':
+                self.stop_job(key)
+            elif op == 'menu':
+                entries = value.split('\n')
+                if key in self.menus:
+                    self.removeAction(self.menus[key].menuAction())
+                    self.menus.pop(key).deleteLater()
+                menu = self.menus[key] = W.QMenu(entries[0], self)
+                for i, caption in enumerate(entries[1:]):
+                    menu.addAction(caption).triggered.connect(lambda checked=False,k=key,n=i: self.send(8,k,n))
+                self.addAction(menu.menuAction())
+                self.setContextMenuPolicy(C.Qt.ActionsContextMenu)
+            elif op in ('open', 'saveAs', 'alert'):
+                C.QTimer.singleShot(0, lambda op=op,k=key,v=value: self.panel(op,k,v))
             elif op == 'fullscreen':
                 self.showNormal() if self.isFullScreen() else self.showFullScreen()
         if gpu_api:
@@ -407,7 +486,7 @@ class Pipe:
 
 
 def run(session):
-    app = W.QApplication([])
+    app = W.QApplication.instance() or W.QApplication([])
     surface = Surface(session)
     surface.show()
     app.exec()

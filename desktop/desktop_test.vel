@@ -113,6 +113,14 @@ fn lists() -> Result {
     if zero.ok { return failure("zero row height") }
     last = desktop.list(mut v, "list", 10000, 25, 200, 0 - 1)?
     if last.first != 9991 || last.limit != 10000 || last.below != 0 { return failure("end of list") }
+    clear(mut v)
+    million = desktop.list(mut v, "large", 1000000, 24, 240, 0 - 1)?
+    if million.first != 999989 || million.limit != 1000000 || million.below != 0 { return failure("million-row end") }
+    for i in million.first..million.limit { desktop.spacer(mut v, text(i), 0, 24) }
+    desktop.endList(mut v, "large", million)
+    frames = vector()
+    layout.compute(v, 800, 240, mut frames)?
+    if frames[layout.natural] != 24000000 || frames[2 * layout.stride + layout.y] != 23999736 { return failure("virtual geometry") }
     return success("")
 }
 

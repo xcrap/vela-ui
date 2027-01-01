@@ -1,0 +1,102 @@
+import desktop
+import layout
+
+// Public: Retain this list together with the description and validated
+// layout it indexes. Records are in paint order, with half-open bounds.
+const stride = 6
+const node = 0
+const left = 1
+const top = 2
+const right = 3
+const bottom = 4
+const target = 5
+
+fn interactive(kind: string, style: string) -> bool {
+    if kind == "button" || kind == "primary" || kind == "action" || kind == "checkbox" || kind == "radio" { return true }
+    if kind == "slider" || kind == "segments" || kind == "field" || kind == "search" || kind == "editor" { return true }
+    if kind == "select" || kind == "choice" || kind == "menu" { return true }
+    return contains(style, "click=1\n") || contains(style, "pointer=1\n")
+}
+
+// Public: Supply logical vertical offsets by scroll key. Cull entire
+// invisible groups, preserving unclipped origins for their descendants.
+fn compile(v: stringVector, f: vector, scroll: dict, mut out: vector) -> Result {
+    if v.len == 0 || v.len % desktop.stride != 0 || f.len != v.len / desktop.stride * layout.stride {
+        return failure("expected matching layout")
+    }
+    clear(mut out)
+    // Only the active ancestor at each depth is needed.
+    bounds = array(65 * 8)
+    depth = 0
+    b = 0
+    while b < f.len {
+        a = b / layout.stride * desktop.stride
+        if v[a] == "end" {
+            if depth == 0 { return failure("invalid scene depth") }
+            depth = depth - 1
+            b = b + layout.stride
+            continue
+        }
+        p = depth * 8
+        x = f[b + layout.x] + bounds[p]
+        y = f[b + layout.y] + bounds[p + 1]
+        l = x
+        t = y
+        r = x + f[b + layout.w]
+        d = y + f[b + layout.h]
+        if depth != 0 {
+            if l < bounds[p+2] { l = bounds[p+2] }
+            if i64(t) < i64(bounds[p+3]) { t = bounds[p+3] }
+            r = layout.less(r, bounds[p+4])
+            if i64(d) > i64(bounds[p+5]) { d = bounds[p+5] }
+        }
+        if r <= l || i64(d) <= i64(t) || v[a] == "space" {
+            next = f[b + layout.stop]
+            if next <= b || next > f.len { return failure("invalid scene range") }
+            b = next
+            continue
+        }
+        disabled = bounds[p+6]
+        if v[a+desktop.inactive] != "" { disabled = 1 }
+        active = 0
+        if disabled == 0 && interactive(v[a], v[a+desktop.options]) { active = 1 }
+        push(mut out, a)
+        push(mut out, l)
+        push(mut out, t)
+        push(mut out, r)
+        push(mut out, d)
+        push(mut out, active)
+        if desktop.group(v[a]) {
+            if depth >= 64 { return failure("invalid scene nesting") }
+            depth = depth + 1
+            q = depth * 8
+            key = v[a+desktop.id]
+            if v[a] == "scroll" && hasKey(scroll, key) {
+                y = y - layout.less(scroll[key], layout.subtract(f[b+layout.natural], f[b+layout.h]))
+            }
+            bounds[q] = x
+            bounds[q+1] = y
+            bounds[q+2] = l
+            bounds[q+3] = t
+            bounds[q+4] = r
+            bounds[q+5] = d
+            bounds[q+6] = disabled
+        }
+        b = b + layout.stride
+    }
+    if depth != 0 { return failure("unclosed scene") }
+    return success("")
+}
+
+// Public: Return the topmost key or the empty string for a miss.
+fn pick(v: stringVector, commands: vector, x: u64, y: u64, actionsOnly: bool) -> string {
+    i = commands.len
+    while i >= stride {
+        i = i - stride
+        if actionsOnly && commands[i+target] == 0 { continue }
+        if x >= commands[i+left] && x < commands[i+right] && y >= commands[i+top] && y < commands[i+bottom] {
+            return v[commands[i+node] + desktop.id]
+        }
+    }
+    return ""
+}

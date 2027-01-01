@@ -1,0 +1,93 @@
+import desktop
+import layout
+import scene
+import textstyle
+
+extern fn uiNanoseconds() -> u64
+
+fn paragraph() -> string {
+    return "Along the northern shore a trail connects the old lighthouse and the marina. White houses line the terraces, separated by dark walls of volcanic rock. The museum tells the story of the local fleet, its navigators and the families who still live by the sea. Farther up the hillside, a small warehouse shelters charts, a brass compass and a collection of hand-built wooden boats."
+}
+
+fn targets(mut v: stringVector, rows: u64, labels: bool) {
+    desktop.scroll(mut v, "targets", 0, desktop.grow)
+    for i in 0..rows {
+        key = "row." + text(i)
+        desktop.row(mut v, key, 8)
+        desktop.clickable(mut v)
+        if labels {
+            desktop.size(mut v, 0, 24)
+            desktop.edges(mut v, 0, 8, 0, 8)
+            desktop.node(mut v, "label", "dot." + key, "", "", 12, 12)
+            desktop.background(mut v, "A5B6C7")
+            desktop.radius(mut v, 6)
+            desktop.label(mut v, "text." + key, "Hit target row " + text(i) + " with label")
+        } else {
+            desktop.size(mut v, 0, 20)
+            desktop.canvas(mut v, "quad." + key, "", desktop.polygon("446688", "0 0 1000 0 1000 1000 0 1000"), 20)
+        }
+        desktop.end(mut v)
+    }
+    desktop.end(mut v)
+}
+
+fn run(task: string, samples: u64) -> Result {
+    v = stringVector()
+    f = vector()
+    commands = vector()
+    scroll = dict()
+    cache = stringVector()
+    lines = vector()
+    stops = vector()
+    cursor = textstyle.Caret(0, 0, 12 * 64)
+    down = true
+    value = paragraph()
+    ops = 256
+    if task == "micro_point_hit" || task == "micro_point_hit_all" {
+        targets(mut v, 240, true)
+        layout.compute(v, 960, 720, mut f)?
+        scene.compile(v, f, scroll, mut commands)?
+    } else if task == "micro_caret_move" {
+        textstyle.carets(value, 360, 14, mut lines, mut stops)?
+        if lines.len < 4 { return failure("expected wrapped text") }
+    } else if task == "micro_warm_shape" {
+        ops = 512
+        textstyle.cached(mut cache, value, 960, 14)?
+    } else if task == "micro_cold_wrap" { ops = 16 }
+    else if task == "micro_rewrap" { ops = 32 }
+    else { return failure("unknown measurement") }
+    corpus = stringVector()
+    for tick in 0..(samples+3) {
+        clear(mut corpus)
+        if task == "micro_cold_wrap" {
+            for j in 0..ops { push(mut corpus, "[" + text(100000+tick*ops+j) + "] " + value) }
+        }
+        result = 0
+        start = uiNanoseconds()
+        for j in 0..ops {
+            if task == "micro_point_hit" || task == "micro_point_hit_all" {
+                key = scene.pick(v, commands, 32 + (tick*17+j*29)%860, 12 + (tick*13+j*19)%690, task == "micro_point_hit")
+                if key == "" { return failure("lost hit target") }
+                result = result + key.len
+            } else if task == "micro_caret_move" {
+                next = textstyle.vertical(lines, stops, cursor, down)
+                if cursor.line == next.line { down = !down }
+                cursor = next
+                result = result + cursor.position
+            } else {
+                shaped = ""
+                if task == "micro_cold_wrap" { shaped = textstyle.shape(corpus[j], 840, 14)? }
+                else if task == "micro_warm_shape" { shaped = textstyle.cached(mut cache, value, 960, 14)? }
+                else {
+                    step = tick*ops+j
+                    shaped = textstyle.shape(value, 320 + step%2*480 + step/2*37%160, 14)?
+                }
+                result = result + shaped.len
+            }
+        }
+        elapsed = uiNanoseconds() - start
+        if result == 0 { return failure("empty micro result") }
+        if tick >= 3 { print(text(elapsed) + " 0 0 " + text(ops) + " " + text(result)) }
+    }
+    return success("")
+}

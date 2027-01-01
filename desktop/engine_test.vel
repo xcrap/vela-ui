@@ -1,0 +1,146 @@
+import desktop
+import layout
+import reactive
+import rowindex
+import scene
+
+fn comparison(mut prior: stringVector, mut f: vector, width: u64, step: u64) -> Result {
+    v = stringVector()
+    desktop.column(mut v, "root", 5, 3)
+    desktop.spacer(mut v, "offset", 0, 5 + step % 19)
+    desktop.row(mut v, "fixed", 0)
+    desktop.label(mut v, "title", "Unchanged")
+    desktop.end(mut v)
+    desktop.grid(mut v, "grid", 2, 1)
+    desktop.label(mut v, "long", "Dynamic " + text(step))
+    desktop.track(mut v, desktop.Track.Content, 0)
+    desktop.label(mut v, "tail", "Remainder")
+    desktop.end(mut v)
+    desktop.end(mut v)
+    expect = vector()
+    layout.compute(v, width, 200, mut expect)?
+    used = layout.update(v, width, 200, mut prior, mut f)?
+    if step == 1 && used == 0 { return failure("translated row was arranged again") }
+    if expect.len != f.len { return failure("incomplete frame") }
+    for i in 0..expect.len {
+        if f[i] != expect[i] { return failure("stale frame at " + text(i)) }
+    }
+    v[desktop.id] = "title"
+    bad = layout.cached(v, width, 200, mut prior, mut f)
+    if bad.ok || prior[desktop.id] != "root" { return failure("bad update committed") }
+    return success("")
+}
+
+fn changingRows() -> Result {
+    heights = vector()
+    tree = vector()
+    for i in 0..10000 { push(mut heights, 198 + i % 5) }
+    rowindex.build(heights, mut tree)?
+    top = rowindex.resize(mut tree, 0, 218, 1800000)?
+    if top != 1800020 || rowindex.locate(tree, top) != 9000 { return failure("lost anchor") }
+    bad = rowindex.resize(mut tree, 3, 0-1, top)
+    if bad.ok || rowindex.offset(tree, 10000) != 2000020 { return failure("mutated index") }
+    cols = desktop.visibleRange(1000000, 32, 320, 3200000)?
+    if cols.first != 99999 || cols.limit != 100011 { return failure("visible columns") }
+    return success("")
+}
+
+fn observers() -> Result {
+    state = vector()
+    observers = vector()
+    out = vector()
+    item = reactive.create(mut state, 4)
+    token = reactive.observe(state, mut observers, item, 5)?
+    reactive.observe(state, mut observers, item, 6)?
+    reactive.update(mut state, mut observers, item, 5)?
+    reactive.update(mut state, mut observers, item, 6)?
+    reactive.unsubscribe(mut observers, token)
+    reactive.drain(mut observers, mut out)
+    reactive.drain(mut observers, mut out)
+    if out.len != 1 || out[0] != 6 { return failure("notification batch") }
+    old = reactive.start(mut state, item)?
+    next = reactive.start(mut state, item)?
+    if reactive.complete(mut state, mut observers, old, 7) { return failure("outdated job") }
+    if !reactive.complete(mut state, mut observers, next, 8) { return failure("current job") }
+    if reactive.complete(mut state, mut observers, next, 9) { return failure("duplicate job") }
+    work = reactive.start(mut state, item)?
+    if !reactive.release(mut state, mut observers, item) { return failure("release") }
+    fresh = reactive.create(mut state, 10)
+    if fresh.slot != item.slot || fresh.generation == item.generation { return failure("slot generation") }
+    if reactive.complete(mut state, mut observers, work, 11) { return failure("delivered after release") }
+    reactive.drain(mut observers, mut out)
+    if out.len != 1 || reactive.read(state, fresh)? != 10 { return failure("stale notification") }
+    for i in 0..1000 {
+        temp = reactive.observe(state, mut observers, fresh, i)?
+        reactive.unsubscribe(mut observers, temp)
+    }
+    reactive.observe(state, mut observers, fresh, 7)?
+    reactive.unsubscribe(mut observers, token)
+    reactive.notify(state, mut observers, fresh)?
+    reactive.drain(mut observers, mut out)
+    if out.len != 2 || out[1] != 7 || observers.len > 16 { return failure("observer lifetime") }
+    return success("")
+}
+
+fn picking() -> Result {
+    sheet = desktop.viewport(1000000, 1000000, 64, 24, 640, 480, 0-1, 0-1)?
+    if sheet.x != 63999360 || sheet.y != 23999520 || sheet.rows.first != 999979 || sheet.columns.first != 999989 {
+        return failure("last sheet window")
+    }
+    v = stringVector()
+    frames = vector()
+    commands = vector()
+    offsets = dict()
+    desktop.scroll(mut v, "items", 0, 40)
+    for i in 0..10 {
+        desktop.row(mut v, text(i), 0)
+        desktop.size(mut v, 0, 24)
+        desktop.clickable(mut v)
+        if i == 2 { desktop.disabled(mut v, true) }
+        desktop.label(mut v, "name." + text(i), text(i))
+        desktop.end(mut v)
+    }
+    desktop.end(mut v)
+    layout.compute(v, 120, 40, mut frames)?
+    offsets["items"] = 36
+    scene.compile(v, frames, offsets, mut commands)?
+    if scene.pick(v, commands, 4, 0, true) != "1" || scene.pick(v, commands, 4, 12, true) != "" { return failure("action pick") }
+    if scene.pick(v, commands, 4, 20, false) != "name.2" || scene.pick(v, commands, 4, 39, true) != "3" { return failure("paint order") }
+    if scene.pick(v, commands, 4, 40, false) != "" || scene.pick(v, commands, 120, 0, false) != "" { return failure("edge pick") }
+    if commands.len > scene.stride * 7 { return failure("missed culling") }
+    return success("")
+}
+
+fn switchedParent() -> Result {
+    prior = stringVector()
+    f = vector()
+    for i in 0..4 {
+        v = stringVector()
+        if i % 2 == 0 { desktop.row(mut v, "same", 4) }
+        else { desktop.grid(mut v, "same", 2, 4) }
+        desktop.label(mut v, "price", "Product name")
+        desktop.track(mut v, desktop.Track.Content, 0)
+        desktop.label(mut v, "tail", "Other")
+        desktop.end(mut v)
+        expected = vector()
+        layout.compute(v, 600, 60, mut expected)?
+        layout.cached(v, 600, 60, mut prior, mut f)?
+        for k in 0..f.len {
+            if f[k] != expected[k] { return failure("changed parent measurement") }
+        }
+    }
+    return success("")
+}
+
+fn main() {
+    previous = stringVector()
+    frames = vector()
+    for i in 0..60 {
+        comparison(mut previous, mut frames, 240 + i / 3, i)?
+    }
+    switchedParent()?
+    picking()?
+    changingRows()?
+    observers()?
+    print("Incremental geometry, large datasets and observers passed")
+}

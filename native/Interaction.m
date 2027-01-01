@@ -226,6 +226,8 @@
     return action != VUIWheel;
 }
 - (void)stopSources {
+    for (NSTask *task in self.jobs.allValues) if (task.running) [task terminate];
+    [self.jobs removeAllObjects];
     for (NSTimer *timer in self.timers.allValues) [timer invalidate];
     for (id term in self.terminals.allValues) VUIEndTerminal(term);
     [self.terminals removeAllObjects];

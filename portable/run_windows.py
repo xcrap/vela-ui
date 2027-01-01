@@ -12,7 +12,7 @@ def main():
     with subprocess.Popen([model], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           creationflags=subprocess.CREATE_NO_WINDOW) as child:
         try:
-            qt.run(Session(child,None))
+            qt.run(Session(child,None,"qt"))
         finally:
             child.stdin.close()
             try:

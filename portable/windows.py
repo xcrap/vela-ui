@@ -18,7 +18,7 @@ def export():
         out = stage / "windows"
         out.mkdir()
         shutil.copyfile(exe, out/"model.exe")
-        for file in ("qt.py","gpu.py","host.py","run_windows.py","controls.js","package.cmd"):
+        for file in ("qt.py","typography.py","gpu.py","host.py","run_windows.py","controls.js","package.cmd"):
             shutil.copyfile(Path(__file__).with_name(file),out/file)
         shutil.copytree(Path(__file__).with_name("shaders"),out/"shaders")
         shutil.copytree(out,args.o)

@@ -12,8 +12,9 @@ extern fn uiAfter(key: string, milliseconds: u64)
 extern fn uiFullscreen()
 extern fn uiQuit()
 extern fn uiBegin(reuse: u64)
+extern fn uiLayoutStart()
 extern fn uiLabelWidth(role: string, value: string, options: string, size: u64) -> u64
-extern fn uiMount(kind: string, key: string, parent: string, label: string, value: string, x: u64, y: u64, w: u64, h: u64, content: u64, tint: string, fill: string, shortcut: string, tip: string, disabled: string, options: string) -> Result
+extern fn uiStage(kind: string, key: string, parent: string, label: string, value: string, x: u64, y: u64, w: u64, h: u64, content: u64, tint: string, fill: string, shortcut: string, tip: string, disabled: string, options: string) -> Result
 extern fn uiWait() -> Result<u64>
 extern fn uiKey() -> Result
 extern fn uiValue() -> Result
@@ -28,7 +29,7 @@ fn after(key: string, milliseconds: u64) { uiAfter(key, milliseconds) }
 fn fullscreen() { uiFullscreen() }
 fn quit() { uiQuit() }
 
-extern fn uiPresent()
+extern fn uiCommit() -> Result
 
 // Public: Submit a view independently of wait when presenting several windows.
 fn intrinsic(v: stringVector) -> bool {
@@ -57,6 +58,7 @@ fn measured(v: stringVector) -> Result {
     return mount(copy, frames)
 }
 fn show(v: stringVector) -> Result {
+    uiLayoutStart()
     if intrinsic(v) { return measured(v) }
     frames = vector()
     layout.compute(v, width(), height(), mut frames)?
@@ -74,25 +76,25 @@ fn present(v: stringVector, frames: vector, reuse: bool) -> Result {
         if v[a] == "end" { continue }
         parent = ""
         if i != 0 { parent = v[frames[b + layout.parent] / layout.stride * desktop.stride + desktop.id] }
-        uiMount(v[a], v[a + desktop.id], parent, v[a + desktop.name], v[a + desktop.data],
+        uiStage(v[a], v[a + desktop.id], parent, v[a + desktop.name], v[a + desktop.data],
             frames[b + layout.x], frames[b + layout.y], frames[b + layout.w], frames[b + layout.h],
             frames[b + layout.natural], v[a + desktop.tint], v[a + desktop.fill],
             v[a + desktop.hotkey], v[a + desktop.hint], v[a + desktop.inactive], v[a + desktop.options])?
     }
-    uiPresent()
-    return success("")
+    return uiCommit()
 }
 
 // Public: Keep the previous description and frames in caller-owned buffers.
 // Use a separate pair for each window. Layout reuse still submits changed text.
 fn nextCached(v: stringVector, mut previous: stringVector, mut frames: vector) -> Result<desktop.Event> {
+    uiLayoutStart()
     if intrinsic(v) {
         clear(mut previous)
         measured(v)?
     } else if layout.reusable(v, width(), height(), previous, frames) {
         present(v, frames, true)?
     } else {
-        layout.cached(v, width(), height(), mut previous, mut frames)?
+        layout.update(v, width(), height(), mut previous, mut frames)?
         mount(v, frames)?
     }
     return wait()

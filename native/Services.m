@@ -10,7 +10,10 @@ static vx_result json(id object) {
 @implementation VUIHost (Frames)
 - (void)tick:(id)link {
     if (self.closed || !self.frameKey) return;
-    if ([self.events.lastObject.firstObject integerValue] == VUIFrame) return;
+    if ([self.events.lastObject.firstObject integerValue] == VUIFrame) {
+        self.coalescedTicks++;
+        return;
+    }
     [self send:VUIFrame key:self.frameKey value:@((uint64_t)(NSProcessInfo.processInfo.systemUptime*1000)).stringValue];
     VUIWakePump();
 }
@@ -36,10 +39,66 @@ static void cancel(NSString *key) {
     [host.events removeObjectsAtIndexes:pending];
 }
 
+// Only re-enter this application's explicit scalar worker. Each task has
+// a private address space. All notifications and lifecycle changes run on main.
+static vx_result startJob(NSString *key, NSString *value) {
+    if (!host || ![key hasPrefix:@"ui.task."] || host.jobs[key] || host.jobs.count >= 8 ||
+        value.length > 19 || ![value isEqual:@(value.longLongValue).stringValue] || value.longLongValue < 0)
+        return vx_error("invalid task or worker limit reached");
+    NSTask *task = [NSTask new];
+    task.executableURL = NSBundle.mainBundle.executableURL;
+    if (!task.executableURL) return vx_error("missing application executable");
+    task.arguments = @[@"--vela-ui-work", value];
+    task.standardInput = NSFileHandle.fileHandleWithNullDevice;
+    NSPipe *output = [NSPipe pipe];
+    task.standardOutput = output;
+    if (![task launchAndReturnError:nil]) return vx_error("could not launch worker");
+    host.jobs[key] = task;
+    __weak VUIHost *owner = host;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        @autoreleasepool {
+            NSFileHandle *pipe = output.fileHandleForReading;
+            // Keep the child from blocking if it accidentally prints a log.
+            NSMutableData *data = [NSMutableData new];
+            for (;;) {
+                NSData *part = [pipe readDataOfLength:64];
+                if (!part.length) break;
+                if (data.length + part.length > 32) {
+                    if (task.running) [task terminate];
+                    data = nil;
+                    break;
+                }
+                [data appendData:part];
+            }
+            [pipe closeFile];
+            [task waitUntilExit];
+            NSString *reply = data && !task.terminationStatus ?
+                [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
+            reply = [reply stringByTrimmingCharactersInSet:NSCharacterSet.newlineCharacterSet];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                VUIHost *target = owner;
+                if (target.jobs[key] != task) return;
+                [target.jobs removeObjectForKey:key];
+                [target send:VUIWake key:key value:reply ?: @"failed"];
+                VUIWakePump();
+            });
+        }
+    });
+    return vx_ok("", 0);
+}
+
 static vx_result effect(NSString *op, NSString *key, NSString *value) {
     NSWindow *window = host.window;
     NSView *view = host.views[key];
     VUIHost *owner = host;
+    if ([op isEqual:@"task.start"]) return startJob(key, value);
+    if ([op isEqual:@"task.cancel"]) {
+        NSTask *task = host.jobs[key];
+        [host.jobs removeObjectForKey:key];
+        if (task.running) [task terminate];
+        cancel(key);
+        return vx_ok("",0);
+    }
     if ([op hasPrefix:@"shader."] || [op hasPrefix:@"resource."] || [op isEqual:@"symbols"])
         return VUIResource(op,key,value);
     if ([op isEqual:@"displays"]) {
@@ -72,7 +131,7 @@ static vx_result effect(NSString *op, NSString *key, NSString *value) {
         if (!windows[key]) return vx_error("unknown window");
         host = windows[key];
     } else if ([op isEqual:@"capabilities"]) {
-        return VUIString(@"appkit windows panels clipboard menu editor files popover accessibility capture displaylink hotkey terminal text.metrics images triangles shader.reload");
+        return VUIString(@"appkit windows panels clipboard menu editor files popover accessibility capture displaylink hotkey terminal tasks text.metrics text.shape images triangles shader.reload");
     } else if ([op isEqual:@"inspect"]) return json(host.inspect);
     else if ([op isEqual:@"diagnostics"]) {
         return json(@{@"frames":@(host.frames), @"mounted":@(host.mounts), @"updated":@(host.updates),

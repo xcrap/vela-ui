@@ -23,7 +23,7 @@ vx_result VUIString(NSString *value) {
     NSView *source = self.views[key];
     BOOL bound = action <= VUISubmit || (action >= VUIScroll && action <= VUIWheel);
     if (source && bound && ![self allowed:source]) return;
-    [self.events addObject:@[@(action), key, value, (bound && source) ? source : NSNull.null]];
+    [self.events addObject:@[@(action), key, value, (bound && source) ? source : NSNull.null, @(clock_gettime_nsec_np(CLOCK_UPTIME_RAW))]];
 }
 - (void)scrolled:(NSNotification *)note {
     NSClipView *clip = note.object;
@@ -79,6 +79,9 @@ static void installMenu(NSString *title) {
 
 vx_result vx_ext_uiCreate(const char *name, const char *title, uint64_t w, uint64_t h, uint64_t mode) {
     @autoreleasepool {
+        NSArray *arguments = NSProcessInfo.processInfo.arguments;
+        if (arguments.count > 1 && [arguments[1] isEqual:@"--vela-ui-work"])
+            return vx_error("workers cannot open windows");
         if (!*name || windows[@(name)]) return vx_error("missing or duplicate window key");
         BOOL first = windows == nil;
         if (!w || !h || w > 16384 || h > 16384) return vx_error("window size must be 1..16384 points");
@@ -96,6 +99,7 @@ vx_result vx_ext_uiCreate(const char *name, const char *title, uint64_t w, uint6
         host.events = [NSMutableArray new];
         host.seen = [NSMutableSet new];
         host.timers = [NSMutableDictionary new];
+        host.jobs = [NSMutableDictionary new];
         host.deadlines = [NSMutableDictionary new];
         host.timeline = [NSMutableArray new];
         host.composition = [NSMutableDictionary new];
@@ -168,7 +172,15 @@ void vx_ext_uiFullscreen(void) {
     @autoreleasepool { if (!host.snapshot) [host.window toggleFullScreen:nil]; }
 }
 void vx_ext_uiQuit(void) { @autoreleasepool { [host.window close]; host.closed = YES; } }
+void vx_ext_uiLayoutStart(void) {
+    host.layoutStart = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+}
+
 void vx_ext_uiBegin(uint64_t reuse) {
+    uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    host.layoutMicros = host.layoutStart ? (now - host.layoutStart) / 1000 : 0;
+    host.layoutStart = 0;
+    host.reusedLayout = reuse != 0;
     host.rendering = YES;
     host.sharedFrames = [NSMutableDictionary new];
     for (NSString *key in host.views) {
@@ -177,7 +189,7 @@ void vx_ext_uiBegin(uint64_t reuse) {
         if (tag.length && source.window && !source.hidden)
             host.sharedFrames[tag] = [NSValue valueWithRect:[source convertRect:source.bounds toView:nil]];
     }
-    host.frameStart = (uint64_t)(NSProcessInfo.processInfo.systemUptime * 1000000);
+    host.frameStart = now;
     host.frameUpdates = 0;
     host.changedRoles = 0;
     host.createdViews = 0;
@@ -210,9 +222,12 @@ vx_result vx_ext_uiMount(const char *kind, const char *key, const char *parent, 
         [host.stackOrder[@(parent)] addObject:view];
         NSRect prior = [view convertRect:view.bounds toView:owner];
         if (view.superview != owner) [owner addSubview:view];
-        view.hidden = w == 0 || h == 0;
-        view.frame = NSMakeRect(x,y,w,h);
-        view.toolTip = *tip ? @(tip) : nil;
+        BOOL hidden = w == 0 || h == 0;
+        if (view.hidden != hidden) view.hidden = hidden;
+        NSRect frame = NSMakeRect(x,y,w,h);
+        if (!NSEqualRects(view.frame, frame)) view.frame = frame;
+        if (*tip ? ![view.toolTip isEqual:@(tip)] : view.toolTip != nil)
+            view.toolTip = *tip ? @(tip) : nil;
         if ([role isEqual:@"scroll"]) {
             NSScrollView *scroll = (NSScrollView *)view;
             NSClipView *clip = scroll.contentView;
@@ -297,15 +312,22 @@ void vx_ext_uiPresent(void) {
     [host.window recalculateKeyViewLoop];
     [host.window.contentView layoutSubtreeIfNeeded];
     [host.window displayIfNeeded];
-    uint64_t micros = (uint64_t)(NSProcessInfo.processInfo.systemUptime * 1000000) - host.frameStart;
+    uint64_t mounted = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    uint64_t micros = (mounted - host.frameStart) / 1000;
     NSInteger reason = host.current ? [host.current[0] integerValue] : -1;
     NSString *phase = !host.started || host.createdViews ? @"rebuild" :
                       reason == VUIResize ? @"relayout" : host.frameUpdates ? @"paint" : @"idle";
     NSMutableDictionary *sample = [@{@"frame":@(host.frames), @"phase":phase, @"mountMicros":@(micros),
+        @"layoutMicros":@(host.layoutMicros), @"reusedLayout":@(host.reusedLayout),
+        @"frameMicros":@(micros + host.layoutMicros),
         @"created":@(host.createdViews), @"views":@(host.views.count), @"updated":@(host.frameUpdates),
         @"styleCount":@(host.cache.count), @"semanticUpdates":@(host.changedRoles),
         @"focus":host.focused, @"action":@(reason), @"key":host.current[1] ?: @"",
         @"hover":host.hovered.identifier ?: @"", @"pressed":host.capture.identifier ?: @""} mutableCopy];
+    if (host.current.count > 4)
+        sample[@"eventToMountMicros"] = @((mounted - [host.current[4] unsignedLongLongValue]) / 1000);
+    sample[@"coalescedTicks"] = @(host.coalescedTicks);
+    host.coalescedTicks = 0;
     if (host.trace) {
         // Sample before encoding the trace itself. These are live process
         // allocations in the default zone, not the sum of all malloc calls.
@@ -342,7 +364,7 @@ vx_count vx_ext_uiWait(void) {
     @autoreleasepool {
         host.current = nil;
         for (VUIHost *item in windows.allValues) item.current = nil;
-        if (host.snapshot && !host.events.count) {
+        if (host.snapshot && !host.events.count && !host.jobs.count) {
             NSString *error = [host stepSnapshot];
             if (error) return (vx_count){0, vx_error(error.UTF8String).error};
         }
@@ -393,3 +415,15 @@ uint64_t vx_ext_uiClock(void) {
 uint64_t vx_ext_uiReduced(void) {
     @autoreleasepool { return host.snapshot != nil || NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion; }
 }
+
+#ifndef VELA_PACKAGE_UI
+// The legacy adapter already executes synchronously on the UI thread.
+vx_result vx_ext_uiStage(const char *kind, const char *key, const char *parent, const char *label,
+                         const char *value, uint64_t x, uint64_t y, uint64_t w, uint64_t h,
+                         uint64_t content, const char *tint, const char *fill, const char *shortcut,
+                         const char *tip, const char *disabled, const char *options) {
+    return vx_ext_uiMount(kind,key,parent,label,value,x,y,w,h,content,tint,fill,shortcut,tip,disabled,options);
+}
+vx_result vx_ext_uiCommit(void) { vx_ext_uiPresent(); return vx_ok("",0); }
+uint64_t vx_ext_uiNanoseconds(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
+#endif

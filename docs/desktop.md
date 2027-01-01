@@ -61,6 +61,24 @@ The [text layout API](../desktop/textstyle.vel) sets pitch, tracking, ligatures 
 
 Use [keyboard](../desktop/keyboard.vel) for focus-specific chords, repeat and propagation flags, button masks, scroll elasticity, fade, accessibility metadata and opt-in preedit events. [Animation](../desktop/animation.vel) samples named properties with full, reduced or instant motion. Call `begin` once per tick, then `sample` or `resize`. Check `pending` to decide if the next frame needs paint, layout or a rebuild. Use `services.nextFrame` to skip idle drawing, reuse unchanged geometry on paint or force layout. `services.pace` starts the display clock when a scene becomes active and stops it when it settles. Use `animation.squircle` for continuous Mac corners or `capsule` for rounded ends. A shared tag can carry geometry between different node keys. During AppKit resize tracking the adapter applies slopes sampled from a second layout. A normal resize event recomputes constraints and breakpoints.
 
+## Retained layout and input
+
+Keep the previous view and frame vector together, one pair per window. Use `window.nextCached` in the event loop. On a structural edit, `layout.update` validates the new tree, measures changed nodes and their ancestors, and reuses child geometry relative to unchanged groups. A resize can change the arrangement without changing measurement. AppKit intrinsic sizing still uses a full measurement pass. Use `layout.compute` as a reference when testing.
+
+For headless pointing, supply a dictionary of logical vertical offsets keyed by scroll ID to `scene.compile(v, frames, offsets, mut commands)?`. Keep the view and commands together. `scene.pick(v, commands, x, y, true)` returns the topmost active key or an empty string. Pass `false` to include passive content. Clips are half-open rectangles. Transforms, path-specific hit regions and text selection remain host operations.
+
+[Million](../desktop/million.vel) uses 24-point rows over a logical height of 24,000,000 points. The browser and Qt compress unused scroll space above 8,000,000 points while keeping visible row heights unchanged. Keep both logical axes below 100,000,000 points. For a sheet, call `desktop.viewport(rows, columns, cellW, cellH, width, height, x, y)?` before building controls. It returns clamped offsets and overscanned half-open ranges. The application owns the horizontal scroll input.
+
+## Observable values and tasks
+
+Use one model and listener vector per window. [Reactive](../desktop/reactive.vel) stores unsigned values under handles with a generation number. Subscribe with `observe`, change a value with `update` and call `drain` to collect invalidations in registration order. Repeated changes coalesce until drained. An unsubscribe or release discards undelivered changes. The application decides which views to redraw.
+
+The [worker example](../desktop/tasks_test.vel) starts a separate process of the same Vela application on AppKit or the local Qt host. Call `tasks.worker` before opening a window. The handler takes an unsigned number and returns a checked number. Pass a non-sensitive ID from zero to 2^63 − 1 because the input travels in the process arguments. Keep results in that range and reserve stdout for the result. Up to eight jobs can run per window. Match Wake events with `tasks.receive` and redraw after a successful completion. Cancel work with `tasks.cancel` before releasing an owner to stop the process. Replacing a ticket or releasing its owner invalidates the reply. A superseded worker can still run until completion. Platform timers use `window.after`.
+
+## Shaping and navigation
+
+On AppKit and Qt, `textstyle.shape(value, width, size)?` returns JSON with font families, writing directions, glyph IDs, positions and UTF-16 line ranges. The native fonts and glyph IDs can differ. `textstyle.cached` retains one shaped paragraph in a caller-owned string vector. Clear it on a font or language change. `textstyle.carets` builds an index for `textstyle.vertical` with horizontal goals in 1/64 points. Convert UTF-16 offsets before calling the byte-oriented document splice API. The browser uses its own text layout.
+
 ## Native services
 
 [Services](../desktop/services.vel) wraps AppKit file panels, menus, alerts, popovers, clipboard, screen geometry, focus, selection, editing history, external wakeups and window policy. File selection and alerts return events. Use `window.after` for a single timer, `window.frame` for repeated updates and `window.cancel` to stop them. Prefer `window.announce` for transient feedback that should reach a screen reader.
@@ -134,6 +152,8 @@ python3 -m http.server 8082 --bind 127.0.0.1 --directory .build/vela-counter
 
 The exporter captures one Vela layout. Add `wasm.event` and `wasm.bind` to route IDs and bind text, values, availability or geometry. Export `start()`, `update(state, action, target, value)` and `read(state, slot)` with u64 parameters and results. The browser keeps strings, passes numeric values or text lengths, and packs width and height in the high and low 32 bits for resize. The [current Vela target](https://github.com/xcrap/vela/blob/main/docs/wasm.md) supports scalar functions. Use the dynamic export above for application-controlled strings and collections.
 
+Qt supports clipboard text, file selection, alerts, context menus and close confirmation through the local session. Text metrics and shaping also work in replay with PySide6 installed. Query `services.capabilities()` before requesting optional operations. Background jobs require AppKit or a local Qt model using a FIFO. The Windows pipe, standalone WebAssembly and browser session do not expose that worker interface.
+
 ## Replay and inspection
 
 Native snapshot replay activates real controls. Add `--trace frames.json --semantics nodes.json` after the snapshot arguments for per-frame records and the final accessibility projection. Try `{"focus":"command"}`, `{"chord":"up"}`, `{"advance":7001}` or the two composition steps `{"key":"title","preedit":"あ"}` and `{"key":"title","commit":"日本"}`. The commit supplies the full replacement field value. Treat captures as application data. Each trace entry counts view creations, current blocks and bytes in the process default malloc zone, and the number and encoded JSON size of changed accessibility nodes. Live memory includes other work in the process. Use these readings to track footprint over time. Put `--snapshot` first. The inspection tree includes layout, visibility, labels, accessibility roles, focus, text widths, colors and dropped drawing commands.
@@ -155,3 +175,10 @@ packages/vela-ui/ui replay packages/vela-ui/desktop/admin.vel --steps .build/adm
 ```
 
 `ui pipe FILE.vel` writes one JSON frame per line. Read the initial frame before writing the first event. Send one JSON object per line and wait for its response. Use a numeric `action`, string `key` and `value`, optional viewport `width` and `height` and boolean `reduced`. The first actions are click (0), change (1), submit (2), timer (3), resize (4), close (5), scroll (6), dismiss (7) and menu (8). See [the action enum](../desktop/desktop.vel) for the full order.
+
+
+## Frame analysis
+
+Pass `--trace .build/frames.json` with a native snapshot, then run `./vela ui profile .build/frames.json --hz 60`. The report shows nearest-rank percentiles, CPU-side budget overruns, live allocation peaks, layout reuse, coalesced frame callbacks and queue-to-mount times for timestamped events. Frame time covers layout and mounting. Event latency additionally includes queueing and application work. Neither metric records GPU presentation or the screen's actual missed refreshes.
+
+Use `./vela ui bench --samples 11 --json .build/ui-frames.json` for the headless Apple Silicon workloads. Repeat `--case NAME` to select cases. Use a new destination on each run. Frames report construction, layout, clipped command generation, command count and content height. Microbenchmarks report nanoseconds per operation and preserve batch checksums. Only the text microbenchmarks request font shaping. The [comparison method](https://github.com/xcrap/vela/tree/main/bench/ui) explains why similar names alone cannot establish relative performance.

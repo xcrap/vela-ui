@@ -10,6 +10,10 @@ vx_native_vs_uiFocus: b _VUIBridge_uiFocus
 vx_native_vsu_uiAfter: b _VUIBridge_uiAfter
 vx_native_v_uiFullscreen: b _VUIBridge_uiFullscreen
 vx_native_v_uiQuit: b _VUIBridge_uiQuit
+vx_native_v_uiLayoutStart: b _VUIBridge_uiLayoutStart
+vx_native_rsssssuuuuussssss_uiStage: b _VUIBridge_uiStage
+vx_native_r_uiCommit: b _VUIBridge_uiCommit
+vx_native_u_uiNanoseconds: b _VUIBridge_uiNanoseconds
 vx_native_vu_uiBegin: b _VUIBridge_uiBegin
 vx_native_usssu_uiLabelWidth: b _VUIBridge_uiLabelWidth
 vx_native_rsssssuuuuussssss_uiMount: b _VUIBridge_uiMount

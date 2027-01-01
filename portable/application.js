@@ -87,6 +87,9 @@ export async function standalone(){
             Object.assign(state,{title:key,width,height,minimum:[width,height]})
             break
           }
+          case 'service':
+            reply=key==='capabilities\n'?'1stream controls replay':'0Service unavailable in standalone WebAssembly'
+            break
           case 'minimum': state.minimum=[Number(key),Number(value)];break
           case 'width': case 'height':reply=state[op];break
           case 'clock':reply=Math.floor(performance.now());break

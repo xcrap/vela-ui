@@ -1,4 +1,5 @@
 #import "Host.h"
+#import <CoreText/CoreText.h>
 
 NSFont *VUIFont(CGFloat size, NSString *face) {
     size = MIN(256,MAX(1,size));
@@ -37,6 +38,60 @@ static NSArray *rect(NSRect r) {
 static vx_result encode(id object) {
     NSData *data = [NSJSONSerialization dataWithJSONObject:object options:NSJSONWritingSortedKeys error:nil];
     return data ? vx_ok(data.bytes,data.length) : vx_error("cannot encode text");
+}
+
+// Produce visual runs, preserving the logical line range in UTF-16 units.
+// The typesetter resolves fallback fonts and script direction per run.
+static vx_result glyphRuns(NSAttributedString *value, CGFloat width, BOOL caretMap) {
+    NSMutableString *stops = caretMap ? [NSMutableString string] : nil;
+    CTTypesetterRef typesetter = CTTypesetterCreateWithAttributedString((__bridge CFAttributedStringRef)value);
+    if (!typesetter) return vx_error("text layout failed");
+    NSMutableArray *out = [NSMutableArray new];
+    CGFloat y = 0;
+    for (CFIndex start = 0; start < (CFIndex)value.length;) {
+        CFIndex length = CTTypesetterSuggestLineBreak(typesetter, start, MAX(1, width));
+        if (length < 1) length = [value.string rangeOfComposedCharacterSequenceAtIndex:start].length;
+        CTLineRef line = CTTypesetterCreateLine(typesetter, CFRangeMake(start, length));
+        if (!line) { CFRelease(typesetter); return vx_error("line layout failed"); }
+        CGFloat ascent, descent, leading;
+        CTLineGetTypographicBounds(line, &ascent, &descent, &leading);
+        if (caretMap) {
+            // Keep logical order even if visual offsets decrease in an RTL run.
+            NSUInteger end = start + length;
+            for (NSUInteger i = start; i < end;) {
+                CGFloat x = CTLineGetOffsetForStringIndex(line, i, NULL);
+                [stops appendFormat:@"%lu %lld ", (unsigned long)i, llround(fmax(x, 0) * 64)];
+                i = NSMaxRange([value.string rangeOfComposedCharacterSequenceAtIndex:i]);
+            }
+            CGFloat x = CTLineGetOffsetForStringIndex(line, end, NULL);
+            [stops appendFormat:@"%lu %lld\n", (unsigned long)end, llround(fmax(x, 0) * 64)];
+        } else for (id object in (__bridge NSArray *)CTLineGetGlyphRuns(line)) {
+            CTRunRef run = (__bridge CTRunRef)object;
+            NSFont *font = ((__bridge NSDictionary *)CTRunGetAttributes(run))[NSFontAttributeName];
+            NSMutableArray *ids = [NSMutableArray new], *positions = [NSMutableArray new];
+            for (CFIndex i = 0; i < CTRunGetGlyphCount(run); i++) {
+                CGGlyph glyph;
+                CGPoint point;
+                CTRunGetGlyphs(run, CFRangeMake(i, 1), &glyph);
+                CTRunGetPositions(run, CFRangeMake(i, 1), &point);
+                [ids addObject:@(glyph)];
+                [positions addObject:@[@(point.x), @(y + ascent - point.y)]];
+            }
+            [out addObject:@{@"rtl":@((CTRunGetStatus(run) & kCTRunStatusRightToLeft) != 0),
+                             @"family":font.familyName ?: @"", @"lineStart":@(start), @"lineLength":@(length),
+                             @"glyphs":ids, @"positions":positions}];
+        }
+        y += ascent + descent + leading;
+        start += length;
+        CFRelease(line);
+    }
+    CFRelease(typesetter);
+    if (caretMap) {
+        if (!value.length || [value.string hasSuffix:@"\n"])
+            [stops appendFormat:@"%lu 0\n", (unsigned long)value.length];
+        return VUIString(stops);
+    }
+    return encode(out);
 }
 
 static vx_result shape(NSAttributedString *value, CGFloat width, BOOL wrap) {
@@ -103,6 +158,9 @@ vx_result VUITextOperation(NSString *op, NSString *key, NSString *value) {
     NSString *face = space.length ? [key substringFromIndex:NSMaxRange(space)] : @"";
     NSFont *font = VUIFont(key.integerValue,face);
     NSDictionary *attrs = @{NSFontAttributeName:font};
+    if ([op isEqual:@"text.shape"] || [op isEqual:@"text.carets"]) {
+        return glyphRuns([[NSAttributedString alloc] initWithString:value attributes:attrs],face.doubleValue,[op isEqual:@"text.carets"]);
+    }
     if ([op isEqual:@"text.wrap"]) {
         NSAttributedString *source = [[NSAttributedString alloc] initWithString:value attributes:attrs];
         return shape(source,face.doubleValue,YES);

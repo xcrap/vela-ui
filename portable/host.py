@@ -40,12 +40,14 @@ def nodes(data):
 
 
 class Session:
-    def __init__(self, process, fifo):
+    def __init__(self, process, fifo, platform="stream"):
+        self.platform = platform
         self.process, self.fifo = process, fifo
         self.prefs, self.bindings = {}, {}
         self.state = dict(width=0, height=0, theme=0, title='', nodes=[], effects=[], bindings=self.bindings)
         self.reduced = 0
         self.pending = []
+        self.jobs = set()
         self.version = 0
         self.advance()
 
@@ -57,6 +59,49 @@ class Session:
             return
         with self.fifo.open('wb') as pipe:
             pipe.write(str(data).encode('utf-8'))
+
+    def service(self, name, key, value):
+        qt = self.platform == 'qt'
+        if name == 'capabilities':
+            caps = 'stream controls replay'
+            if qt:
+                caps += ' qt clipboard panels menu closing'
+                if self.fifo is not None:
+                    caps += ' tasks'
+            if qt or self.platform == 'replay':
+                from importlib.util import find_spec
+                if find_spec('PySide6'):
+                    caps += ' text.metrics text.shape'
+            return caps
+        if (name.startswith('text.') or name == 'measure') and self.platform in ('qt', 'replay'):
+            from typography import application, text_service
+            application(not qt)
+            return text_service(name, key, value)
+        if qt:
+            if self.fifo is not None and name in ('task.start','task.cancel'):
+                if name == 'task.start':
+                    if (not key.startswith('ui.task.') or key in self.jobs or len(self.jobs) >= 8 or
+                            not value.isascii() or not value.isdigit() or len(value) > 19 or int(value) >= 2**63):
+                        raise ValueError('invalid task or worker limit reached')
+                    self.jobs.add(key)
+                else:
+                    self.jobs.discard(key)
+                self.state['effects'].append((name,key,value))
+                return ''
+            if name in ('open', 'saveAs', 'alert', 'menu'):
+                self.state['effects'].append((name, key, value))
+                return ''
+            if name == 'closing':
+                self.state['closing'] = value == '1'
+                return ''
+            if name in ('copy', 'paste'):
+                from typography import application
+                clipboard = application(False).clipboard()
+                if name == 'copy':
+                    clipboard.setText(value)
+                    return ''
+                return clipboard.text()
+        raise ValueError('desktop service unavailable on portable host: ' + name)
 
     def advance(self):
         stream = self.process.stdout
@@ -96,6 +141,13 @@ class Session:
                 self.state['theme'] = int(value)
             elif op == 'title':
                 self.state['title'] = value
+            elif op == 'service':
+                name, _, param = key.partition('\n')
+                try:
+                    answer = '1' + self.service(name, param, value)
+                except (ImportError, ValueError, OverflowError) as error:
+                    answer = '0' + str(error)
+                self.reply(answer)
             elif op == 'clock':
                 self.reply(time.monotonic_ns() // 1_000_000)
             elif op == 'reduced':
@@ -151,7 +203,7 @@ def main():
         os.mkfifo(fifo, 0o600)
         process = subprocess.Popen([exe, fifo], stdout=subprocess.PIPE)
         try:
-            session = Session(process, fifo)
+            session = Session(process, fifo, args.mode)
             if args.mode == 'replay':
                 if args.steps:
                     for event in json.loads(args.steps.read_text(encoding='utf-8')):
