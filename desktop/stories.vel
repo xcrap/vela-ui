@@ -178,6 +178,35 @@ fn apply(mut rows: stringVector, d: Draft) -> Result {
     return success("")
 }
 
+// A leading topic tag is a field match. Preserve the remaining query
+// exactly, so toggling a tag does not change accents or capitalization.
+fn topicTag(query: string) -> string {
+    if query.len == 0 || query[0] != '#' { return "" }
+    stop = 1
+    while stop < query.len && query[stop] > 32 { stop = stop+1 }
+    part = slice(query, 0, stop)
+    if !part.ok { return "" }
+    tag = table.fold(part.value)
+    for i in 0..4 {
+        if tag == "#" + table.fold(category(i)) { return tag }
+    }
+    return ""
+}
+
+fn toggleTopic(query: string, id: u64) -> Result {
+    active = topicTag(query)
+    next = "#" + table.fold(category(id))
+    rest = query
+    if active != "" {
+        at = active.len
+        if at < query.len { at = at+1 }
+        rest = slice(query, at, query.len)?
+        if next == active { return success(rest) }
+    }
+    if rest == "" { return success(next) }
+    return success(next + " " + rest)
+}
+
 // Tokenize once per query. ASCII whitespace never splits a UTF-8 scalar.
 fn searchTerms(query: string, mut terms: stringVector) {
     folded = table.fold(query)
@@ -197,8 +226,11 @@ fn searchTerms(query: string, mut terms: stringVector) {
 fn matches(d: Draft, terms: stringVector) -> bool {
     if terms.len == 0 { return true }
     fieldsText = table.fold(d.title + " " + name(d.author) + " " + category(d.topic))
-    for term in terms {
-        if !contains(fieldsText, term) { return false }
+    for i in 0..terms.len {
+        term = terms[i]
+        if i == 0 && topicTag(term) != "" {
+            if term != "#" + table.fold(category(d.topic)) { return false }
+        } else if !contains(fieldsText, term) { return false }
     }
     return true
 }

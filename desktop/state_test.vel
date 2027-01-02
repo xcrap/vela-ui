@@ -1,0 +1,85 @@
+import state
+import reactive
+import events
+import executor
+import tasks
+import desktop
+
+fn edit(value: string) -> Result {
+    if value == "bad" { return failure("rejected") }
+    return success(value + "!")
+}
+
+fn foreground() -> Result {
+    model = vector()
+    values = stringVector()
+    queue = vector()
+    later = executor.spawn(mut model, mut values, mut queue, "hello", 9)?
+    bad = executor.spawn(mut model, mut values, mut queue, "bad", 0)?
+    stop = executor.spawn(mut model, mut values, mut queue, "never", 8)?
+    if !executor.cancel(mut model, mut values, mut queue, stop) { return failure("cancel") }
+    task = executor.spawn(mut model, mut values, mut queue, "first", 0)?
+    if executor.cancel(mut model, mut values, mut queue, stop) { return failure("stale cancel") }
+    if executor.runUntilParked(mut model, mut values, mut queue, edit)? != 2 { return failure("ready count") }
+    if executor.status(model, bad)? != executor.Status.Failed { return failure("lost failure") }
+    rejected = executor.join(mut model, mut values, bad)
+    if rejected.ok || rejected.error != "rejected" { return failure("failed join") }
+    if executor.join(mut model, mut values, task)? != "first!" { return failure("joined result") }
+    repeated = executor.join(mut model, mut values, task)
+    early = executor.join(mut model, mut values, later)
+    if repeated.ok || early.ok { return failure("joined twice or too early") }
+    if executor.advance(mut model, mut values, mut queue, 9, edit)? != 1 { return failure("clock") }
+    if executor.join(mut model, mut values, later)? != "hello!" { return failure("delay") }
+    return success("")
+}
+
+fn main() {
+    foreground()?
+    model = vector()
+    values = stringVector()
+    observers = vector()
+    messages = vector()
+    globals = dict()
+    subscriptions = vector()
+    out = stringVector()
+    owner = state.setGlobal(mut model, mut values, mut observers, mut globals, "editor", "one")?
+    reactive.observe(model, mut observers, owner, 19)?
+    state.change(mut model, mut values, mut observers, owner, edit)?
+    if state.read(model, values, owner)? != "one!" { fail("edit lost") }
+    fields = stringVector()
+    push(mut fields, "São\n🌊")
+    push(mut fields, "a:b")
+    state.setFields(mut model, mut values, mut observers, owner, fields)?
+    clear(mut fields)
+    state.fields(model, values, owner, mut fields)?
+    if fields.len != 2 || fields[0] != "São\n🌊" || fields[1] != "a:b" { fail("record") }
+    reactive.drain(mut observers, mut messages)
+    if messages.len != 1 || messages[0] != 19 { fail("observer coalescing") }
+    first = events.subscribe(model, mut subscriptions, owner, 2, 42)?
+    second = events.subscribe(model, mut subscriptions, owner, 2, 77)?
+    events.subscribe(model, mut subscriptions, owner, 3, 88)?
+    events.emit(model, subscriptions, mut out, owner, 2, "São")?
+    events.emit(model, subscriptions, mut out, owner, 2, "שלום")?
+    a = events.get(model, subscriptions, out, 0)?
+    b = events.get(model, subscriptions, out, 3)?
+    if out.len != 8 || a.message != 42 || b.message != 77 || b.value != "שלום" { fail("event delivery") }
+    if !events.detach(mut subscriptions, first) || events.unsubscribe(mut subscriptions, first) { fail("detach") }
+    if !events.unsubscribe(mut subscriptions, second) { fail("unsubscribe") }
+    skipped = events.get(model, subscriptions, out, 1)
+    if skipped.ok { fail("late delivery") }
+    job = reactive.start(mut model, owner)?
+    state.release(mut model, mut values, mut observers, owner)
+    next = state.create(mut model, mut values, "new")
+    stale = state.global(model, globals, "editor")
+    staleEvent = events.get(model, subscriptions, out, 0)
+    if stale.ok || staleEvent.ok || next.slot != owner.slot { fail("reused slot") }
+    events.prune(model, mut subscriptions)
+    if subscriptions.len != 1 { fail("retained events") }
+    reply = desktop.event(desktop.Action.Wake, tasks.key(job), tasks.encode("old")?)
+    if tasks.receiveText(mut model, mut values, mut observers, job, reply)? { fail("stale task") }
+    if state.read(model, values, next)? != "new" { fail("overwritten state") }
+    malformed = tasks.decode("tff")
+    truncated = tasks.decode("t1")
+    if malformed.ok || truncated.ok || tasks.decode("t")? != "" { fail("invalid task text") }
+    print("state ok")
+}

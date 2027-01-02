@@ -11,6 +11,16 @@ static void tables(void) {
                        0,2, 0,0, 0,1, 0,8, 0,1, 0,4, 0,1, 0,1, 0,45};
     Candidates *set = calloc(1,sizeof(Candidates));
     NSCAssert(set, @"test allocation");
+    // A changed digit can also be the *second* member of a pair.
+    uint8_t kern[] = {0,0,0,1, 0,0,0,20,0,1, 0,1,0,6,0,0,0,0, 0,37,0,42,255,255};
+    set->origin[42] = 2;
+    for (size_t length=0; length<=sizeof(kern); ++length) {
+        set->budget = 100;
+        bool ok = decimalKern(set,[NSData dataWithBytes:kern length:length]);
+        NSCAssert(ok == (length == sizeof(kern)), @"truncated kern pair");
+    }
+    NSCAssert(set->excluded == 2, @"missed second glyph");
+    set->excluded = 0;
     set->origin[45] = 4;
     for (size_t length=0; length<=sizeof(bytes); length++) {
         set->budget = 100;

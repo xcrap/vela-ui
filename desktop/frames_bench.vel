@@ -1,0 +1,165 @@
+import desktop
+import layout
+import lines
+import offscreen
+
+extern fn uiThreadNanoseconds() -> u64
+extern fn uiNanoseconds() -> u64
+
+fn report(kind: string, step: u64, cpu: u64, wall: u64) {
+    print("FRAME " + kind + " " + text(step) + " " + text(cpu) + " " + text(wall))
+}
+
+fn place(f: vector, mut cells: vector) {
+    clear(mut cells)
+    for i in 0..24 {
+        row = (1 + i*34)*layout.stride
+        for j in 0..32 {
+            b = row + (j+1)*layout.stride
+            push(mut cells, f[row+layout.x] + f[b+layout.x])
+            push(mut cells, f[row+layout.y] + f[b+layout.y])
+            push(mut cells, f[b+layout.w])
+            push(mut cells, f[b+layout.h])
+        }
+    }
+}
+
+fn frames(target: offscreen.Target) -> Result {
+    v = stringVector()
+    f = vector()
+    desktop.column(mut v, "seats", 0, 0)
+    for i in 0..24 {
+        desktop.row(mut v, "row." + text(i), 0)
+        desktop.size(mut v, 0, 16)
+        for j in 0..32 { desktop.spacer(mut v, text(i*32+j), 0, 16) }
+        desktop.end(mut v)
+    }
+    desktop.end(mut v)
+    layout.compute(v, 640, 384, mut f)?
+    cells = vector(3072)
+    for mode in 0..3 {
+        kind = "gpu"
+        if mode == 1 { kind = "seats" }
+        if mode == 2 { kind = "editor" }
+        anchor = 0
+        width = 640
+        layout.reflow(v, width, 384, mut f)?
+        place(f, mut cells)
+        occupied = vector(768)
+        for i in 0..768 { push(mut occupied, 0) }
+        for step in 0..24 {
+            x = (step*107+37)%width
+            y = (step*53+7)%384
+            start = uiNanoseconds()
+            begin = uiThreadNanoseconds()
+            if mode != 0 {
+                for i in 0..768 {
+                    b = i*4
+                    if x >= cells[b] && x < cells[b]+cells[b+2] && y >= cells[b+1] && y < cells[b+1]+cells[b+3] {
+                        if mode == 1 {
+                            occupied[i] = 1 - occupied[i]
+                        } else {
+                            x1 = anchor%32
+                            if x1 > i%32 { x1 = i%32 }
+                            x2 = anchor%32 + i%32 - x1 + 1
+                            y1 = anchor/32
+                            if y1 > i/32 { y1 = i/32 }
+                            y2 = anchor/32 + i/32 - y1 + 1
+                            for row in y1..y2 {
+                                for col in x1..x2 {
+                                    cell = row*32 + col
+                                    occupied[cell] = 1 - occupied[cell]
+                                }
+                            }
+                            anchor = i
+                        }
+                        break
+                    }
+                }
+                width = 1152 - width
+                layout.reflow(v, width, 384, mut f)?
+                place(f, mut cells)
+            }
+            invert = mode == 0 && step%2 == 1
+            offscreen.quad(target, 0, 0, 640, 384, 0)?
+            for i in 0..768 {
+                b = i*4
+                color = 0
+                on = (i+i/32)%2 == 1
+                if occupied[i] == 1 { color = 65280 }
+                else if on != invert { color = 16777215 }
+                offscreen.quad(target, cells[b], cells[b+1], cells[b+2], cells[b+3], color)?
+            }
+            offscreen.render(target)?
+            elapsed = uiThreadNanoseconds()-begin
+            total = uiNanoseconds()-start
+            offscreen.write(target, "frames.bin", mode != 0 || step != 0)?
+            report(kind, step, elapsed, total)
+        }
+    }
+    return success("")
+}
+
+fn labels(kind: string, stem: string) -> Result {
+    a = stringVector()
+    push(mut a, "Porto")
+    push(mut a, "Pico")
+    push(mut a, "São Jorge")
+    push(mut a, "Horta")
+    push(mut a, "Faial")
+    push(mut a, "Lisboa")
+    push(mut a, "Évora")
+    push(mut a, "Faro")
+    b = stringVector()
+    push(mut b, "Κως")
+    push(mut b, "Ρόδος")
+    push(mut b, "Νάξος")
+    push(mut b, "Πάρος")
+    push(mut b, "Σάμος")
+    push(mut b, "Κρήτη")
+    push(mut b, "Χίος")
+    push(mut b, "Θήρα")
+    c = stringVector()
+    push(mut c, "بيروت")
+    push(mut c, "دمشق")
+    push(mut c, "عمان")
+    push(mut c, "الدوحة")
+    push(mut c, "القاهرة")
+    push(mut c, "دبي")
+    push(mut c, "الرياض")
+    push(mut c, "جدة")
+    push(mut c, "بغداد")
+    push(mut c, "تونس")
+    push(mut c, "مسقط")
+    push(mut c, "الرباط")
+    batch = lines.begin(20, "family:Arial")?
+    for step in 0..24 {
+        input = stringVector()
+        for k in 0..32 {
+            i = step*32+k
+            if kind == "routes" { push(mut input, a[i%8] + " / " + b[i/8%8] + " / " + c[i/64]) }
+            else { push(mut input, stem + text(1000000+i)) }
+        }
+        start = uiNanoseconds()
+        begin = uiThreadNanoseconds()
+        output = vector(input.len)
+        lines.addAll(batch, input, mut output)?
+        elapsed = uiThreadNanoseconds()-begin
+        total = uiNanoseconds()-start
+        for line in output { print("RUN " + lines.runs(batch, line)?) }
+        report(kind, step, elapsed, total)
+    }
+    lines.end(batch)?
+    return success("")
+}
+
+fn main() {
+    target = offscreen.open(640, 384, 769)?
+    frames(target)?
+    offscreen.close(target)?
+    labels("latin", "Café Αθήνα Мир ")?
+    labels("marks", "Café ä ñ ")?
+    labels("hebrew", "שלום עולם ")?
+    labels("arabic", "سلام عليكم ")?
+    labels("routes", "")?
+}

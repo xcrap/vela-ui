@@ -189,11 +189,15 @@ class Surface(W.QWidget):
                 result = result[len(greeting):]
             result = result.strip()
             process.deleteLater()
-            valid = success and len(result) <= 19 and result.isdigit()
+            if value.startswith('t'):
+                valid = (success and result.startswith(b't') and len(result) <= 8193 and len(result)%2 and
+                         all(c in b'0123456789abcdef' for c in result[1:]))
+            else:
+                valid = success and len(result) <= 19 and result.isdigit()
             self.send(18, key, result.decode('ascii') if valid else 'failed')
 
         def guard():
-            if process.bytesAvailable() > 32 + (len(greeting) if framed else 0):
+            if process.bytesAvailable() > (8194 if value.startswith('t') else 32) + (len(greeting) if framed else 0):
                 process.kill()
 
         process.readyReadStandardOutput.connect(guard)

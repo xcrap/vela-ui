@@ -514,6 +514,16 @@ class Native(unittest.TestCase):
         self.assertNotIn("rail",tree)
         self.assertLessEqual(sum(tree["new"]["frame"][::2]),390)
 
+    def test_topic_and_undo(self):
+        steps = [{"key":"search","value":"São"},{"key":"story.10.topiccell"}]
+        tree = self.replay("admin",steps)
+        self.assertEqual(tree["search"]["value"],"#food São")
+        self.assertEqual(tree["filter.results"]["label"],"1 result")
+        tree = self.replay("admin",steps+[{"key":"filters.clear"},{"key":"filters.restore"}])
+        self.assertEqual(tree["search"]["value"],"#food São")
+        tree = self.replay("admin",steps+[{"key":"story.10.topiccell"}])
+        self.assertEqual(tree["search"]["value"],"São")
+
     def test_author_filter_and_saved_view(self):
         steps = [{"key":"new"}, {"key":"title","value":"An interview with Rita Lopes"},
                  {"key":"confirm"}, {"key":"overview"}, {"key":"author.2"}]

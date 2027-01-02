@@ -1,0 +1,87 @@
+import reactive
+
+// Public: One subscription list and one FIFO outbox per application.
+// Pass an application enum ordinal for kind. Notifications in reactive
+// coalesce, but every emit here captures an independent UTF-8 payload.
+struct Event {
+    source: reactive.Entity
+    kind: u64
+    message: u64
+    value: string
+}
+const stride = 6
+
+fn subscribe(model: vector, mut list: vector, e: reactive.Entity, kind: u64, message: u64) -> Result<u64> {
+    if !reactive.alive(model, e) { return failure("released event source") }
+    prune(model, mut list)
+    if list.len == 0 { push(mut list, 0) }
+    if list[0] == ~0 { return failure("subscription space exhausted") }
+    list[0] = list[0]+1
+    push(mut list, list[0])
+    push(mut list, e.slot)
+    push(mut list, e.generation)
+    push(mut list, kind)
+    push(mut list, message)
+    push(mut list, 0)
+    return success(list[0])
+}
+fn detach(mut list: vector, token: u64) -> bool {
+    for i in 0..(list.len/stride) {
+        b = 1 + i*stride
+        if list[b] == token && list[b+5] == 0 {
+            list[b+5] = 1
+            return true
+        }
+    }
+    return false
+}
+// Public: Calling unsubscribe also retires undelivered messages for the
+// token. A detached subscription lives until its source is released.
+fn unsubscribe(mut list: vector, token: u64) -> bool {
+    for i in 0..(list.len/stride) {
+        b = 1 + i*stride
+        if list[b] == token && list[b+5] == 0 {
+            for j in (b+stride)..list.len { list[j-stride] = list[j] }
+            for j in 0..stride { pop(mut list) }
+            return true
+        }
+    }
+    return false
+}
+fn prune(model: vector, mut list: vector) {
+    dst = 1
+    for i in 0..(list.len/stride) {
+        b = 1 + i*stride
+        if reactive.alive(model, reactive.Entity(list[b+1],list[b+2])) {
+            for j in 0..stride { list[dst+j] = list[b+j] }
+            dst = dst+stride
+        }
+    }
+    while list.len > dst { pop(mut list) }
+}
+fn emit(model: vector, list: vector, mut out: stringVector, source: reactive.Entity, kind: u64, value: string) -> Result {
+    if !reactive.alive(model, source) { return failure("released event source") }
+    for i in 0..(list.len/stride) {
+        b = 1 + i*stride
+        if list[b+1] == source.slot && list[b+2] == source.generation && list[b+3] == kind {
+            push(mut out, text(list[b]))
+            push(mut out, value)
+        }
+    }
+    return success("")
+}
+// Public: Iterate pairs in out and clear after dispatch. Resolve each
+// subscription at delivery so releases inside a handler affect later events.
+fn get(model: vector, list: vector, out: stringVector, index: u64) -> Result<Event> {
+    if index >= out.len/2 { return failure("event out of range") }
+    token = out[index*2]
+    for i in 0..(list.len/stride) {
+        b = 1 + i*stride
+        if token == text(list[b]) {
+            e = reactive.Entity(list[b+1], list[b+2])
+            if !reactive.alive(model, e) { return failure("released event source") }
+            return success(Event(e, list[b+3], list[b+4], out[index*2+1]))
+        }
+    }
+    return failure("retired subscription")
+}

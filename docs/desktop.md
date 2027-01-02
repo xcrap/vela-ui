@@ -87,7 +87,33 @@ For deterministic foreground work, start a [timer queue](../desktop/timers.vel) 
 
 Use one model and listener vector per window. [Reactive](../desktop/reactive.vel) stores unsigned values under handles with a generation number. Subscribe with `observe`, change a value with `update` and call `drain` to collect invalidations in registration order. Repeated changes coalesce until drained. An unsubscribe or release discards undelivered changes. The application decides which views to redraw.
 
+[State](../desktop/state.vel) stores UTF-8 values alongside a dedicated reactive model. Create one model vector, one values string vector and one observer vector per store. Use `state.setGlobal` with an additional dictionary for named values. Reusing the name updates its live entity. `state.setFields` and `state.fields` round-trip records containing colons and line breaks. A failed `state.change` callback leaves the old value intact. Release through `state.release` so old text is cleared.
+
+Use [events](../desktop/events.vel) for payloads that must arrive individually. Subscribe to an entity and an application enum ordinal. Call `emit`, then resolve each pair in the outbox with `get` before dispatching. Unsubscribe or release invalidates undelivered events. A detached subscription survives until its source expires. Call `prune` after mass release. Subscription also prunes.
+
+Use a separate model, values vector and timer queue for the [foreground executor](../desktop/executor.vel). Pass a checked callback to `runUntilParked` for current work or to `advance` to move the clock first. Use `status` to inspect a task. Joining a ready task consumes its result or failure. Joining a pending task leaves it scheduled. [State tests](../desktop/state_test.vel) show failure and cancellation paths.
+
 The [worker example](../desktop/tasks_test.vel) runs the same Vela application in a separate process on AppKit and Qt, or in a Web Worker for standalone WebAssembly. Call `tasks.worker` before opening a window. The handler takes an unsigned number and returns a checked number. Pass a non-sensitive ID from zero to 2^63 − 1 because the input travels in the process arguments. Keep results in that range and reserve stdout for the result. Up to eight jobs can run per window. Match Wake events with `tasks.receive` and redraw after a successful completion. Cancel work with `tasks.cancel` before releasing an owner to stop the process. Replacing a ticket or releasing its owner invalidates the reply. A superseded worker can still run until completion. Platform timers use `window.after`.
+
+For text and packed records use [tasks.textWorker](../desktop/text_worker.vel), `spawnText` and `receiveText` with the state store. Register one kind of worker before opening a window. Either side accepts up to 4096 bytes of UTF-8, excluding NUL. The host carries tagged hexadecimal text to preserve line breaks. Input is visible in process arguments. Keep credentials and other private data out of both worker protocols.
+
+## Offscreen Metal frames
+
+On Apple Silicon, open one [target](../desktop/offscreen.vel) at a time. Width and height must be 1–8192 pixels and batch capacity must be 1–1048576 rectangles. Queue opaque RGB rectangles with nonnegative origins and extents up to 8192. The origin may lie outside the target. Each render clears to black, clips to the target, draws in submission order and waits for shared pixels. The next quad invalidates the previous readback. `offscreen.write` emits top-down RGBA8 rows without alignment padding. Always close the target after use.
+
+```vela
+import offscreen
+
+fn main() {
+    t = offscreen.open(320, 200, 8)?
+    offscreen.quad(t, 12, 12, 40, 30, 65280)?
+    offscreen.render(t)?
+    print(offscreen.pixel(t, 12, 12)?)
+    offscreen.close(t)?
+}
+```
+
+See the [C header and Rust frontend instructions](../compat/) for a native application host with the v2 interchange API.
 
 ## Shaping and navigation
 
@@ -95,7 +121,7 @@ Register a local font for the lifetime of the process with `textstyle.register(p
 
 On macOS, use [lines](../desktop/lines.vel) for a batch of unwrapped labels. `batch = lines.begin(size, face)?` opens one application-thread batch. `id = lines.add(batch, value)?` shapes and retains a single line. Use `lines.addAll(batch, labels, mut ids)?` to replace the output handles with one per label in input order. An invalid label clears the output and fails the call. Repeating the previous label can reuse its ID. Call `lines.runs(batch, id)?` to export the glyphs as JSON. Call `lines.end(batch)?` on every exit path to release the lines. Keep batches short, since memory grows with the number of retained lines. A second open fails while the first batch is active. The closed batch cannot be used again.
 
-The first short label checks the current font once. For static fonts with supported layout tables, the native host tracks which letters and digits can participate in substitutions, ligatures or positioning rules. It checks the remaining glyphs and advances against Core Text. A short label consisting entirely of independent characters can then use a compact array of glyphs and positions. Other labels and unsupported fonts use Core Text directly. Run [the differential test](../tests/glyphs.m) through `tests/engine.py` to compare output across installed fonts.
+The first short label checks the current font once. For static fonts with supported layout tables, the native host tracks which letters and digits can participate in substitutions, ligatures or positioning rules. It checks the remaining glyphs and advances against Core Text. A short label consisting entirely of independent characters can then use a compact array of glyphs and positions. For changing decimal fields the host can also retain positioned Core Text runs and replace interchangeable glyph IDs. It checks the font tables, advances, direction and actual UTF-16 mapping. Kerning-sensitive digits stay in the key. Each batch caches up to 64 patterns for lines up to 256 bytes with a trailing field of at most 64 digits. Other labels and unsupported fonts use Core Text directly. Run [the differential test](../tests/glyphs.m) through `tests/engine.py` to compare output across installed fonts.
 
 On AppKit and Qt, `textstyle.shape(value, width, size)?` returns JSON with font families, writing directions, glyph IDs, positions and UTF-16 line ranges. The native fonts and glyph IDs can differ. `textstyle.cached` retains one shaped paragraph in a caller-owned string vector. Clear it on a font or language change. `textstyle.carets` builds an index for `textstyle.vertical` with horizontal goals in 1/64 points. Convert UTF-16 offsets before calling the byte-oriented document splice API. The browser uses its own text layout.
 

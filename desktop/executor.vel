@@ -1,0 +1,65 @@
+import timers
+import reactive
+import state
+
+// Public: A foreground executor stores pending, completed and failed tasks
+// in a dedicated model. Keep one queue and one store per executor.
+enum Status { Pending, Completed, Failed }
+struct Task {
+    id: reactive.Entity
+}
+
+fn spawn(mut model: vector, mut values: stringVector, mut queue: vector, input: string, delay: u64) -> Result<Task> {
+    if delay > ~timers.now(queue) { return failure("task deadline overflow") }
+    id = state.create(mut model, mut values, input)
+    token = id.slot+1
+    timers.after(mut queue, token, delay)?
+    return success(Task(id))
+}
+
+fn status(model: vector, task: Task) -> Result<Status> {
+    code = reactive.read(model, task.id)?
+    if code == 0 { return success(Status.Pending) }
+    if code == 1 { return success(Status.Completed) }
+    return success(Status.Failed)
+}
+
+fn cancel(mut model: vector, mut values: stringVector, mut queue: vector, task: Task) -> bool {
+    if !reactive.alive(model, task.id) { return false }
+    if !timers.cancel(mut queue, task.id.slot+1) { return false }
+    empty = vector()
+    return state.release(mut model, mut values, mut empty, task.id)
+}
+
+// Public: Advance the logical clock and run ready tasks in deadline and
+// submission order. Keep failed results for join without blocking other work.
+fn advance(mut model: vector, mut values: stringVector, mut queue: vector, elapsed: u64, run: fn(string) -> Result) -> Result<u64> {
+    ready = vector()
+    timers.advance(mut queue, elapsed, mut ready)?
+    listeners = vector()
+    for token in ready {
+        slot = token-1
+        e = reactive.Entity(slot, model[slot*reactive.stride])
+        result = run(state.read(model, values, e)?)
+        if result.ok {
+            values[slot] = result.value
+            reactive.update(mut model, mut listeners, e, 1)?
+        } else {
+            values[slot] = result.error
+            reactive.update(mut model, mut listeners, e, 2)?
+        }
+    }
+    return success(ready.len)
+}
+fn runUntilParked(mut model: vector, mut values: stringVector, mut queue: vector, run: fn(string) -> Result) -> Result<u64> {
+    return advance(mut model, mut values, mut queue, 0, run)
+}
+fn join(mut model: vector, mut values: stringVector, task: Task) -> Result {
+    current = status(model, task)?
+    if current == Status.Pending { return failure("task pending") }
+    result = state.read(model, values, task.id)?
+    empty = vector()
+    state.release(mut model, mut values, mut empty, task.id)
+    if current == Status.Failed { return failure(result) }
+    return success(result)
+}

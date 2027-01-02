@@ -192,3 +192,146 @@ VUIGlyphMap VUIIndependentGlyphs(NSDictionary *attributes) {
     CFRelease(line);
     return map;
 }
+
+// For reuse within an existing run, both sides of any possible pair must
+// be excluded. No changed digit may participate in a ligature or mark
+// attachment, or distinguish a contextual match from a non-match.
+static bool decimalLookups(Candidates *set, NSData *data, bool sub) {
+    if (!data) return true;
+    Reader reader = {data.bytes, data.length, set, true}, *r = &reader;
+    if (word(r,0)!=1 || word(r,2)!=0) return false;
+    size_t list = relative(r,0,8);
+    unsigned count = word(r,list);
+    for (unsigned i=0; i<count && r->valid; ++i) {
+        size_t lookup = relative(r,list,list+2+2*i);
+        unsigned type = word(r,lookup), entries = word(r,lookup+4);
+        for (unsigned j=0; j<entries && r->valid; ++j) {
+            size_t t = relative(r,lookup,lookup+6+2*j);
+            unsigned format = word(r,t);
+            if (type==(sub ? 6 : 8) && format==3) {
+                size_t at = t+2;
+                for (int group=0; group<3; ++group) {
+                    unsigned n = word(r,at);
+                    at += 2;
+                    for (unsigned k=0; k<n && r->valid; ++k, at+=2) {
+                        uint64_t hit = coverage(r,relative(r,t,at),0,0);
+                        // Context is unchanged if it accepts all ten.
+                        // A changed digit must never itself be an input.
+                        if (group==1 || hit!=1023) set->excluded |= hit;
+                    }
+                }
+                continue;
+            }
+            set->excluded |= coverage(r,relative(r,t,t+2),0,0);
+            if (type==1 && (format==1 || format==2)) continue;
+            if (format!=1) return false;
+            if (sub && type==4) {
+                unsigned sets = word(r,t+4);
+                for (unsigned k=0; k<sets && r->valid; ++k) {
+                    size_t base = relative(r,t,t+6+2*k);
+                    unsigned ligatures = word(r,base);
+                    for (unsigned l=0; l<ligatures && r->valid; ++l) {
+                        size_t lig = relative(r,base,base+2+2*l);
+                        unsigned parts = word(r,lig+2);
+                        for (unsigned m=1; m<parts && r->valid; ++m)
+                            set->excluded |= set->origin[word(r,lig+2+2*m)];
+                    }
+                }
+            } else if (!sub && type==2) {
+                unsigned a = word(r,t+4), b = word(r,t+6);
+                if ((a|b)>255) return false;
+                size_t stride = 2*(1+__builtin_popcount(a)+__builtin_popcount(b));
+                unsigned sets = word(r,t+8);
+                for (unsigned k=0; k<sets && r->valid; ++k) {
+                    size_t base = relative(r,t,t+10+2*k);
+                    unsigned pairs = word(r,base);
+                    for (unsigned l=0; l<pairs && r->valid; ++l)
+                        set->excluded |= set->origin[word(r,base+2+stride*l)];
+                }
+            } else if (!sub && type>=4 && type<=6) {
+                set->excluded |= coverage(r,relative(r,t,t+4),0,0);
+            } else return false;
+        }
+    }
+    return r->valid;
+}
+
+static bool decimalKern(Candidates *set, NSData *data) {
+    if (!data) return true;
+    Reader reader = {data.bytes, data.length, set, true}, *r = &reader;
+    if (word(r,0)!=0) return false;
+    unsigned count = word(r,2);
+    size_t off = 4;
+    for (unsigned i=0; i<count && r->valid; ++i) {
+        if (word(r,off)!=0 || word(r,off+4)!=1) return false;
+        size_t len = word(r,off+2);
+        unsigned pairs = word(r,off+6);
+        if (len != 14+6*pairs || len+off>data.length) return false;
+        for (unsigned j=0; j<pairs && r->valid; ++j) {
+            set->excluded |= set->origin[word(r,off+14+6*j)];
+            set->excluded |= set->origin[word(r,off+16+6*j)];
+        }
+        off += len;
+    }
+    return r->valid;
+}
+
+static bool baseDigits(Candidates *set, NSData *data, CGGlyph *ids) {
+    if (!data) return true;
+    Reader reader = {data.bytes, data.length, set, true}, *r = &reader;
+    if (word(r,0)!=1) return false;
+    size_t table = relative(r,0,4);
+    unsigned format = word(r,table);
+    if (format==1) {
+        unsigned start = word(r,table+2), count = word(r,table+4);
+        for (int i=0; i<10; ++i)
+            if (ids[i]<start || ids[i]>=start+count || word(r,table+6+2*(ids[i]-start))!=1) return false;
+        return r->valid;
+    }
+    if (format!=2) return false;
+    unsigned ranges = word(r,table+2);
+    for (unsigned j=0; j<ranges && r->valid; ++j) {
+        size_t at = table+4+6*j;
+        if (word(r,at)<=ids[0] && ids[9]<=word(r,at+2) && word(r,at+4)==1) return r->valid;
+    }
+    return false;
+}
+
+VUIDecimalMap VUIEquivalentDigits(CTFontRef font) {
+    VUIDecimalMap map = {0};
+    if (!font) return map;
+    CFArrayRef tags = CTFontCopyAvailableTables(font,0);
+    if (!tags) return map;
+    bool supported = true;
+    for (CFIndex i=0; i<CFArrayGetCount(tags); ++i) {
+        switch ((uint32_t)(uintptr_t)CFArrayGetValueAtIndex(tags,i)) {
+        case 'morx': case 'mort': case 'kerx': case 'trak': case 'fvar':
+        case 'Silf': case 'ankr': case 'opbd': case 'feat': case 'just':
+            supported = false;
+        }
+    }
+    CFRelease(tags);
+    UniChar chars[] = {'0','1','2','3','4','5','6','7','8','9'};
+    CGGlyph ids[10];
+    if (!supported || !CTFontGetGlyphsForCharacters(font,chars,ids,10)) return map;
+    for (int i=0; i<10; ++i) if (!ids[i] || ids[i]!=ids[0]+i) return map;
+    Candidates *set = calloc(1,sizeof(Candidates));
+    if (!set) return map;
+    set->budget = 1<<20;
+    for (int i=0; i<10; ++i) set->origin[ids[i]] = 1ULL<<i;
+    bool valid = baseDigits(set,CFBridgingRelease(CTFontCopyTable(font,'GDEF',0)),ids)
+        && decimalKern(set,CFBridgingRelease(CTFontCopyTable(font,'kern',0)))
+        && decimalLookups(set,CFBridgingRelease(CTFontCopyTable(font,'GSUB',0)),true)
+        && decimalLookups(set,CFBridgingRelease(CTFontCopyTable(font,'GPOS',0)),false);
+    if (valid) {
+        CGSize widths[10];
+        CTFontGetAdvancesForGlyphs(font,kCTFontOrientationHorizontal,ids,widths,10);
+        for (unsigned i=0; i<10; ++i) {
+            if (set->excluded & (1ULL<<i)) continue;
+            if (!map.advance) map.advance = widths[i].width;
+            if (map.advance>0 && widths[i].width==map.advance) map.id[i] = ids[i];
+        }
+    }
+    free(set);
+    return map;
+}

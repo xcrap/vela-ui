@@ -17,3 +17,11 @@ typedef struct {
 } VUIFlatLine;
 
 VUIGlyphMap VUIIndependentGlyphs(NSDictionary *attributes);
+
+// A narrower proof for replacing equal-advance decimal glyphs in an
+// already shaped line. An empty map always means shape the complete line.
+typedef struct {
+    CGGlyph id[10];
+    CGFloat advance;
+} VUIDecimalMap;
+VUIDecimalMap VUIEquivalentDigits(CTFontRef font);

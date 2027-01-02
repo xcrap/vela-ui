@@ -97,11 +97,20 @@ class Engine(unittest.TestCase):
 
     @unittest.skipUnless(platform.system() == 'Darwin', 'AppKit requires macOS')
     def test_worker(self):
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp)
-            subprocess.run([PACKAGE/'ui','run',PACKAGE/'desktop/tasks_test.vel','--snapshot',
-                            path/'jobs.png','--inspect',path/'tree.json'], check=True, timeout=90)
-            self.assertEqual(json.loads((path/'tree.json').read_text())['result']['label'], '4999950000')
+        for name, expected in [('tasks_test','4999950000'), ('text_worker','Reviewed São Jorge\nשלום 🌊')]:
+            with self.subTest(worker=name), tempfile.TemporaryDirectory() as temp:
+                path = Path(temp)
+                subprocess.run([PACKAGE/'ui','run',PACKAGE/f'desktop/{name}.vel','--snapshot',
+                                path/'jobs.png','--inspect',path/'tree.json'], check=True, timeout=90)
+                self.assertEqual(json.loads((path/'tree.json').read_text())['result']['label'], expected)
+
+    @unittest.skipUnless(platform.system() == 'Darwin', 'Metal requires macOS')
+    def test_offscreen_and_state(self):
+        for name in ('offscreen_test','state_test'):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as temp:
+                exe = Path(temp)/name
+                subprocess.run([PACKAGE/'ui','build',PACKAGE/f'desktop/{name}.vel','-o',exe], check=True, timeout=120)
+                subprocess.run([exe], check=True, timeout=30)
 
     def test_qt(self):
         from importlib.util import find_spec

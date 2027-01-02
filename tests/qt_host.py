@@ -137,28 +137,29 @@ if not native:
 if not native and sys.platform != 'win32':
     import tempfile
     from host import build, Session
-    with tempfile.TemporaryDirectory() as temp:
-        path = Path(temp)
-        executable = build(PACKAGE/'desktop/tasks_test.vel',path)
-        fifo = path/'events'
-        os.mkfifo(fifo,0o600)
-        with subprocess.Popen([executable,fifo], stdout=subprocess.PIPE) as proc:
-            try:
-                session = Session(proc, fifo, 'qt')
-                window = qt.Surface(session)
-                window.show()
-                for _ in range(250):
-                    if window.nodes['result'].text() == '4999950000':
-                        break
-                    QTest.qWait(20)
-                assert window.nodes['result'].text() == '4999950000'
-                assert not session.jobs and not window.jobs
-                window.close()
-                assert proc.wait(timeout=5) == 0
-                print(app.platformName(), 'worker result and cancellation passed')
-            finally:
-                if proc.poll() is None:
-                    proc.terminate()
+    for name, expected in [('tasks_test','4999950000'), ('text_worker','Reviewed São Jorge\nשלום 🌊')]:
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)
+            executable = build(PACKAGE/f'desktop/{name}.vel',path)
+            fifo = path/'events'
+            os.mkfifo(fifo,0o600)
+            with subprocess.Popen([executable,fifo], stdout=subprocess.PIPE) as proc:
+                try:
+                    session = Session(proc, fifo, 'qt')
+                    window = qt.Surface(session)
+                    window.show()
+                    for _ in range(250):
+                        if window.nodes['result'].text() == expected:
+                            break
+                        QTest.qWait(20)
+                    assert window.nodes['result'].text() == expected
+                    assert not session.jobs and not window.jobs
+                    window.close()
+                    assert proc.wait(timeout=5) == 0
+                    print(app.platformName(), 'worker result and cancellation passed')
+                finally:
+                    if proc.poll() is None:
+                        proc.terminate()
 
 if not native:
     with subprocess.Popen([PACKAGE/'ui', 'pipe', PACKAGE/'desktop/sprites.vel'],

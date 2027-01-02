@@ -1,0 +1,46 @@
+// Public: A synchronous Metal render target. Open one at a time on the
+// application thread. Close it before opening another. Units are pixels.
+struct Target {
+    generation: u64
+}
+
+extern fn uiTarget(width: u64, height: u64, slots: u64) -> u64
+extern fn uiSolid(g: u64, x: u64, y: u64, w: u64, h: u64, rgb: u64) -> u64
+extern fn uiRender(g: u64) -> u64
+extern fn uiPixel(g: u64, x: u64, y: u64) -> u64
+extern fn uiPixels(g: u64, file: string, append: u64) -> u64
+extern fn uiTargetEnd(g: u64) -> u64
+
+fn open(width: u64, height: u64, capacity: u64) -> Result<Target> {
+    g = uiTarget(width, height, capacity)
+    if g == 0 { return failure("invalid, unavailable or busy Metal target") }
+    return success(Target(g))
+}
+// Public: Queue an opaque 24-bit RGB rectangle. Clip at the surface edge.
+fn quad(t: Target, x: u64, y: u64, width: u64, height: u64, rgb: u64) -> Result {
+    if uiSolid(t.generation, x, y, width, height, rgb) == 0 {
+        return failure("closed target, invalid rectangle or full batch")
+    }
+    return success("")
+}
+// Public: Clear to black, draw in order and wait for CPU-readable pixels.
+fn render(t: Target) -> Result {
+    if uiRender(t.generation) == 0 { return failure("Metal render failed") }
+    return success("")
+}
+fn pixel(t: Target, x: u64, y: u64) -> Result<u64> {
+    rgb = uiPixel(t.generation, x, y)
+    if rgb == ~0 { return failure("pixel unavailable") }
+    return success(rgb)
+}
+// Public: Write tightly packed RGBA8 rows, starting at the top left.
+fn write(t: Target, file: string, append: bool) -> Result {
+    mode = 0
+    if append { mode = 1 }
+    if uiPixels(t.generation, file, mode) == 0 { return failure("could not write rendered pixels") }
+    return success("")
+}
+fn close(t: Target) -> Result {
+    if uiTargetEnd(t.generation) == 0 { return failure("closed target") }
+    return success("")
+}

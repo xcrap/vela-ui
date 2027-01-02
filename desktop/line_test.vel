@@ -13,7 +13,29 @@ fn compare(face: string, value: string) -> Result {
     return success("")
 }
 
+fn decimal(face: string, prefix: string) -> Result {
+    batch = lines.begin(20, face)?
+    labels = stringVector()
+    ids = vector()
+    for i in 0..100 { push(mut labels, prefix + text(1100+i)) }
+    lines.addAll(batch, labels, mut ids)?
+    for i in 0..labels.len {
+        actual = lines.runs(batch, ids[i])?
+        if actual != textstyle.shapeFont(labels[i], 16384, 20, face)? {
+            return failure("unsafe digit replacement in " + face + " for " + labels[i])
+        }
+    }
+    lines.end(batch)?
+    return success("")
+}
+
 fn main() {
+    decimal("family:Arial", "Café Αθήνα Мир ")?
+    decimal("family:Arial", "مرحبا سلام ")?
+    decimal("family:Arial", "שלום עולם ")?
+    decimal("family:Arial", "Café 🌊 ")?
+    decimal("family:Georgia", "AV ")?
+    decimal("family:Helvetica", "abc")?
     batch = lines.begin(16, "")?
     busy = lines.begin(14, "mono")
     if busy.ok { fail("nested batch replaced active lines") }

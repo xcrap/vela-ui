@@ -100,6 +100,12 @@ fn main() {
     ids = vector()
     undo = vector()
     undoRestored = false
+    // Filter history is private to the current view. An archive action
+    // keeps its own undo buffer and notification.
+    previousQuery = q
+    previousWriter = writer
+    previousSection = s.section
+    canRestoreFilters = false
     // Editing a draft, changing the page and selecting rows leave the
     // sorted result unchanged. Only committed changes invalidate the data.
     stale = true
@@ -123,7 +129,7 @@ fn main() {
         bounds = table.page(q, ids.len)
         q.page = bounds.index
         v = stringVector()
-        workspace.draw(mut v, s, d, q, writer, selection, rows, ids, marks, savedName, window.width())
+        workspace.draw(mut v, s, d, q, writer, selection, rows, ids, marks, savedName, window.width(), canRestoreFilters)
         if guardClose {
             pending = stories.pending(s.panel, rows, d)
             if pending != guarded {
@@ -176,13 +182,18 @@ fn main() {
                 intent = messages.App.New
             }
         }
-        if contains(key, ".author") || contains(key, ".statuscell") {
+        if contains(key, ".author") || contains(key, ".statuscell") || contains(key, ".topiccell") {
             for j in bounds.start..bounds.stop {
                 id = ids[j]
                 if key == "story." + text(id) + ".author" {
                     key = "writer"
                     e.number = desktop.number(rows[id * stories.fields + stories.author]) + 1
                     if writer == e.number { e.number = 0 }
+                    break
+                }
+                if key == "story." + text(id) + ".topiccell" {
+                    key = "search"
+                    e.value = stories.toggleTopic(q.search, desktop.number(rows[id * stories.fields + stories.topic]))?
                     break
                 }
                 if key == "story." + text(id) + ".statuscell" {
@@ -194,6 +205,15 @@ fn main() {
             }
         }
         queryChanged = key == "filters.clear" || key == "empty.action" || key == "search" || key == "filter" || key == "writer" || contains(key, "sort.")
+        clearing = key == "filters.clear" || key == "empty.action"
+        if clearing && stories.filtered(q, writer) {
+            previousQuery = q
+            previousWriter = writer
+            previousSection = s.section
+            canRestoreFilters = true
+        } else if queryChanged || key == "page.size" || key == "page.next" || key == "page.back" {
+            canRestoreFilters = false
+        }
         if queryChanged && s.section == stories.Section.Saved { s.section = stories.Section.Stories }
         dismiss = s.panel == stories.Panel.Discard || s.panel == stories.Panel.Quit
         if key == "keep" || (intent == messages.App.Cancel && dismiss) {
@@ -210,7 +230,15 @@ fn main() {
         } else if intent == messages.App.Cancel && s.panel == stories.Panel.Move {
             s.panel = stories.Panel.Edit
             window.focus("story.move")
-        } else if key == "filters.clear" || key == "empty.action" {
+        } else if key == "filters.restore" && canRestoreFilters {
+            canRestoreFilters = false
+            q = previousQuery
+            writer = previousWriter
+            s.section = previousSection
+            reset = true
+            queryChanged = true
+            window.announce("Search and filters restored")?
+        } else if clearing {
             q.search = ""
             q.filter = 0
             writer = 0
@@ -353,6 +381,7 @@ fn main() {
         } else if key == "stories" || key == "overview" || intent == messages.App.Overview || key == "archive" || intent == messages.App.Archive || key == "review" || key == "drafts" || key == "saved" || intent == messages.App.Search || contains(key, "stats.") || contains(key, "author.") {
             s.panel = stories.Panel.None
             s.section = stories.Section.Stories
+            canRestoreFilters = false
             q = initial()
             writer = 0
             if key == "archive" || intent == messages.App.Archive { s.section = stories.Section.Archive }
@@ -393,6 +422,7 @@ fn main() {
             window.scrollTo("bodyList", 0)?
         }
         if changed {
+            canRestoreFilters = false
             stale = true
             window.save("studio.catalog.v2", stories.pack(rows))?
         }

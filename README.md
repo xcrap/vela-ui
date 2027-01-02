@@ -179,6 +179,12 @@ For a virtual list, call `desktop.list` with the row count, row height, viewport
 
 Use [`kit`](desktop/kit.vel) for application controls, [`theme`](desktop/theme.vel) for semantic colors and [`table`](desktop/table.vel) for sorting, paging and selection. The [application guide](docs/desktop.md) covers reusable views, variable row heights, multiple windows, animation, actions and host services.
 
+## Compatibility and offscreen rendering
+
+Use the [Rust and C adapter](compat/) on macOS to run a GPUI 0.2.2 counter with Vela UI as its host. The [behavior checklist](docs/conformance.md) describes the scope of the comparison. The [state example](desktop/state_test.vel) exercises globals, record updates, subscription lifetimes and foreground jobs. The [text worker](desktop/text_worker.vel) sends a multiline UTF-8 message to a background process or Web Worker.
+
+Use [offscreen](desktop/offscreen.vel) to draw opaque rectangles on Metal and read a completed frame. The [frame workloads](desktop/frames_bench.vel) exercise this path with a seat picker and a pixel editor. The [comparison harness](https://github.com/xcrap/vela/tree/main/bench/ui/frames) checks the returned pixels and shaped text independently of timings.
+
 ## Testing
 
 The [behavior checklist](docs/conformance.md) maps the nine BloodUI example flows to Vela tests and describes the host boundaries. See [sprites](desktop/sprites.vel) for self-contained PNG and SVG assets and [the transfer test](desktop/transfer_test.vel) for headless drag delivery and a deterministic timer queue.

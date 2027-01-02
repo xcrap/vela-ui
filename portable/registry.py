@@ -15,6 +15,7 @@ COMPONENTS = {
     "editor": "document", "keyboard": "keyboard", "motion": "motion",
     "window": "window", "services": "services", "typography": "textstyle",
     "transfer": "transfer", "timers": "timers", "lines": "lines", "sprite": "desktop.sprite",
+    "events": "events", "state": "state", "executor": "executor", "offscreen": "offscreen",
     "session": "session", "tasks": "tasks", "reactive": "reactive", "canvas": "path", "scene": "scene",
 }
 

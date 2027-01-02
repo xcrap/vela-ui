@@ -1,0 +1,33 @@
+import desktop
+import state
+import tasks
+import window
+
+fn process(value: string) -> Result {
+    return success("Reviewed " + value)
+}
+
+fn main() {
+    if tasks.textWorker(process) { return }
+    window.open("Review", 420, 180)?
+    model = vector()
+    values = stringVector()
+    observers = vector()
+    owner = state.create(mut model, mut values, "Waiting")
+    old = tasks.spawnText(mut model, owner, "cancelled")?
+    tasks.cancel(mut model, old)?
+    input = "São Jorge\nשלום 🌊"
+    job = tasks.spawnText(mut model, owner, input)?
+    done = false
+    while true {
+        v = stringVector()
+        desktop.label(mut v, "result", state.read(model, values, owner)?)
+        e = window.next(v)?
+        if e.action == desktop.Action.Close { break }
+        if tasks.receiveText(mut model, mut values, mut observers, job, e)? {
+            if state.read(model, values, owner)? != process(input)? { fail("wrong text reply") }
+            done = true
+        }
+    }
+    if !done { fail("missed worker reply") }
+}

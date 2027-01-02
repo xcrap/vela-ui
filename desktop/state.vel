@@ -1,0 +1,63 @@
+import reactive
+import records
+
+// Public: Store application text or a records.pack payload alongside the
+// reactive model. Keep the same values vector for the model's lifetime.
+// Observers receive one notification for a batch of distinct changes.
+fn create(mut model: vector, mut values: stringVector, value: string) -> reactive.Entity {
+    e = reactive.create(mut model, 0)
+    while values.len <= e.slot { push(mut values, "") }
+    values[e.slot] = value
+    return e
+}
+
+fn read(model: vector, values: stringVector, e: reactive.Entity) -> Result {
+    if !reactive.alive(model, e) || e.slot >= values.len { return failure("missing state") }
+    return success(values[e.slot])
+}
+
+fn update(mut model: vector, mut values: stringVector, mut observers: vector, e: reactive.Entity, value: string) -> Result {
+    prior = read(model, values, e)?
+    if prior == value { return success("") }
+    revision = reactive.read(model, e)?
+    values[e.slot] = value
+    return reactive.update(mut model, mut observers, e, revision + 1)
+}
+
+fn change(mut model: vector, mut values: stringVector, mut observers: vector, e: reactive.Entity, apply: fn(string) -> Result) -> Result {
+    next = apply(read(model, values, e)?)?
+    return update(mut model, mut values, mut observers, e, next)
+}
+
+fn release(mut model: vector, mut values: stringVector, mut observers: vector, e: reactive.Entity) -> bool {
+    if e.slot >= values.len || !reactive.release(mut model, mut observers, e) { return false }
+    values[e.slot] = ""
+    return true
+}
+
+fn setFields(mut model: vector, mut values: stringVector, mut observers: vector, e: reactive.Entity, fields: stringVector) -> Result {
+    return update(mut model, mut values, mut observers, e, records.pack(fields))
+}
+fn fields(model: vector, values: stringVector, e: reactive.Entity, mut out: stringVector) -> Result {
+    return records.unpack(read(model, values, e)?, mut out)
+}
+
+// Public: Named application globals are ordinary observable entities. Keep
+// their generation in the index so slot reuse cannot redirect a global.
+fn global(model: vector, names: dict, key: string) -> Result<reactive.Entity> {
+    e = reactive.Entity(names["s"+key], names["g"+key])
+    if key == "" || !reactive.alive(model, e) { return failure("unknown global") }
+    return success(e)
+}
+fn setGlobal(mut model: vector, mut values: stringVector, mut observers: vector, mut names: dict, key: string, value: string) -> Result<reactive.Entity> {
+    if key == "" { return failure("empty global name") }
+    existing = global(model, names, key)
+    if existing.ok {
+        update(mut model, mut values, mut observers, existing.value, value)?
+        return success(existing.value)
+    }
+    e = create(mut model, mut values, value)
+    names["s"+key] = e.slot
+    names["g"+key] = e.generation
+    return success(e)
+}

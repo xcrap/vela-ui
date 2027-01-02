@@ -25,10 +25,12 @@ async function run(){
         const errors=[]
         page.on('pageerror',e=>errors.push(e.message))
         page.on('console',m=>{ if(m.type()==='error')errors.push(m.text()) })
+        const download=page.waitForResponse(r=>r.url().endsWith('/model.wasm'))
         await page.goto('http://127.0.0.1:'+server.address().port)
+        await (await download).finished()
         await page.context().setOffline(true)
         try{
-          await page.locator('[data-key="result"]',{hasText:'4999950000'}).waitFor({timeout:15000})
+          await page.locator('[data-key="result"]',{hasText:process.argv[3]==='text'?'Reviewed São Jorge שלום 🌊':'4999950000'}).waitFor({timeout:15000})
         } catch(e) {throw Error(errors.join('\n')+'\n'+await page.locator('body').innerText()+'\n'+e.message)}
         assert.deepEqual(errors,[])
         console.log(engine.name(),'Web Worker cancellation and completion passed')

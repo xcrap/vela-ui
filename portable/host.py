@@ -84,8 +84,11 @@ class Session:
         if qt:
             if self.worker_ready and name in ('task.start','task.cancel'):
                 if name == 'task.start':
+                    numeric = value.isascii() and value.isdigit() and len(value) <= 19 and int(value) < 2**63
+                    encoded = (value.startswith('t') and len(value) <= 8193 and len(value)%2 and
+                               all(c in '0123456789abcdef' for c in value[1:]))
                     if (not key.startswith('ui.task.') or key in self.jobs or len(self.jobs) >= 8 or
-                            not value.isascii() or not value.isdigit() or len(value) > 19 or int(value) >= 2**63):
+                            not (numeric or encoded)):
                         raise ValueError('invalid task or worker limit reached')
                     self.jobs.add(key)
                 else:

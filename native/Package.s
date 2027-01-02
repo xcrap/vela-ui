@@ -35,3 +35,9 @@ _VUIManagedText:
     mov x2, x1
     mov x1, x0
     b .Kstring
+vx_native_uuuu_uiTarget: b _vx_ext_uiTarget
+vx_native_uuuuuuu_uiSolid: b _vx_ext_uiSolid
+vx_native_uu_uiRender: b _vx_ext_uiRender
+vx_native_uuuu_uiPixel: b _vx_ext_uiPixel
+vx_native_uusu_uiPixels: b _vx_ext_uiPixels
+vx_native_uu_uiTargetEnd: b _vx_ext_uiTargetEnd

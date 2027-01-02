@@ -1,19 +1,27 @@
 import desktop
 import reactive
 import window
+import state
+import scan
+
+fn assignment() -> string {
+    raw = ""
+    if arg(1) == "@input" {
+        // Resumable targets reserve the first argument for their host.
+        assignment = window.uiService("task.input", "", "")
+        if !assignment.ok || assignment.value == "" { return "" }
+        raw = assignment.value
+    } else if arg(1) == "--vela-ui-work" { raw = arg(2) }
+    else { return "" }
+    return raw
+}
 
 // Public: Call at the start of main, before opening a window. A worker
 // receives a public numeric input, never a borrowed pointer to UI state.
 // Reserve stdout for the result. A worker cannot open its own UI.
 fn worker(run: fn(u64) -> Result<u64>) -> bool {
-    raw = ""
-    if arg(1) == "@input" {
-        // Resumable targets reserve the first argument for their host.
-        assignment = window.uiService("task.input", "", "")
-        if !assignment.ok || assignment.value == "" { return false }
-        raw = assignment.value
-    } else if arg(1) == "--vela-ui-work" { raw = arg(2) }
-    else { return false }
+    raw = assignment()
+    if raw == "" { return false }
     input = desktop.number(raw)
     if text(input) != raw { fail("invalid task input") }
     result = run(input)
@@ -30,8 +38,12 @@ fn key(job: reactive.Work) -> string {
 // program in a child process. Replacing a request retires its previous ticket.
 fn spawn(mut model: vector, owner: reactive.Entity, input: u64) -> Result<reactive.Work> {
     if input > 9223372036854775807 { return failure("task argument out of range") }
+    return launch(mut model, owner, text(input))
+}
+
+fn launch(mut model: vector, owner: reactive.Entity, input: string) -> Result<reactive.Work> {
     job = reactive.start(mut model, owner)?
-    result = window.uiService("task.start", key(job), text(input))
+    result = window.uiService("task.start", key(job), input)
     if !result.ok {
         reactive.cancel(mut model, job)
         return failure(result.error)
@@ -52,4 +64,66 @@ fn receive(mut model: vector, mut listeners: vector, job: reactive.Work, e: desk
         return success(false)
     }
     return success(reactive.complete(mut model, mut listeners, job, value))
+}
+
+// Keep newlines and non-ASCII text out of the host's line-oriented
+// control stream. The leading tag distinguishes empty text from zero.
+fn encode(value: string) -> Result {
+    if value.len > 4096 { return failure("task text exceeds 4096 UTF-8 bytes") }
+    digits = "0123456789abcdef"
+    data = heap(1+value.len*2)
+    data[0] = 't'
+    for i in 0..value.len {
+        data[i*2+1] = digits[value[i] >> 4]
+        data[i*2+2] = digits[value[i] & 15]
+    }
+    return scan.asText(data)
+}
+fn nibble(n: u64) -> u64 {
+    if n >= '0' && n <= '9' { return n-'0' }
+    if n >= 'a' && n <= 'f' { return n-'a'+10 }
+    return 16
+}
+fn decode(value: string) -> Result {
+    if value.len%2 != 1 || value.len > 8193 || value[0] != 't' { return failure("invalid worker reply") }
+    if value.len == 1 { return success("") }
+    data = heap(value.len/2)
+    for i in 0..data.len {
+        high = nibble(value[i*2+1])
+        low = nibble(value[i*2+2])
+        if high > 15 || low > 15 { return failure("invalid worker encoding") }
+        data[i] = high*16 + low
+    }
+    return scan.asText(data)
+}
+
+// Public: Register a text worker instead of worker at application startup.
+// Input is visible in process arguments. Send only public data. Use
+// records.pack for structured messages and reserve stdout for the reply.
+fn textWorker(run: fn(string) -> Result) -> bool {
+    raw = assignment()
+    if raw == "" { return false }
+    input = decode(raw)
+    if input.ok {
+        result = run(input.value)
+        if result.ok {
+            reply = encode(result.value)
+            if reply.ok {
+                print(reply.value)
+                return true
+            }
+        }
+    }
+    print("failed")
+    return true
+}
+fn spawnText(mut model: vector, owner: reactive.Entity, input: string) -> Result<reactive.Work> {
+    return launch(mut model, owner, encode(input)?)
+}
+fn receiveText(mut model: vector, mut values: stringVector, mut observers: vector, job: reactive.Work, e: desktop.Event) -> Result<bool> {
+    if e.action != desktop.Action.Wake || e.key != key(job) { return success(false) }
+    if !reactive.cancel(mut model, job) { return success(false) }
+    value = decode(e.value)?
+    state.update(mut model, mut values, mut observers, job.owner, value)?
+    return success(true)
 }

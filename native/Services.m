@@ -39,11 +39,16 @@ static void cancel(NSString *key) {
     [host.events removeObjectsAtIndexes:pending];
 }
 
-// Only re-enter this application's explicit scalar worker. Each task has
+// Only re-enter this application's explicit worker. Each task has
 // a private address space. All notifications and lifecycle changes run on main.
 static vx_result startJob(NSString *key, NSString *value) {
+    BOOL text = [value hasPrefix:@"t"];
+    BOOL valid = text ? value.length <= 8193 && value.length%2 &&
+        [value rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"].invertedSet
+            options:0 range:NSMakeRange(1,value.length-1)].location == NSNotFound :
+        value.length <= 19 && [value isEqual:@(value.longLongValue).stringValue] && value.longLongValue >= 0;
     if (!host || ![key hasPrefix:@"ui.task."] || host.jobs[key] || host.jobs.count >= 8 ||
-        value.length > 19 || ![value isEqual:@(value.longLongValue).stringValue] || value.longLongValue < 0)
+        !valid)
         return vx_error("invalid task or worker limit reached");
     NSTask *task = [NSTask new];
     task.executableURL = NSBundle.mainBundle.executableURL;
@@ -61,9 +66,9 @@ static vx_result startJob(NSString *key, NSString *value) {
             // Keep the child from blocking if it accidentally prints a log.
             NSMutableData *data = [NSMutableData new];
             for (;;) {
-                NSData *part = [pipe readDataOfLength:64];
+                NSData *part = [pipe readDataOfLength:1024];
                 if (!part.length) break;
-                if (data.length + part.length > 32) {
+                if (data.length + part.length > (text ? 8194 : 32)) {
                     if (task.running) [task terminate];
                     data = nil;
                     break;

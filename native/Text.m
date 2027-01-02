@@ -1,5 +1,6 @@
+#import "Line.h"
 #import "Host.h"
-#import "IndependentGlyphs.h"
+#import "LabelRuns.h"
 #import <CoreText/CoreText.h>
 #import <xlocale.h>
 
@@ -154,6 +155,7 @@ static uint64_t lastIndex;
 static VUIGlyphMap lineMap;
 static NSFont *mapFont;
 static bool prepared;
+static VUILabelCache *patterns;
 
 static NSData *independentLine(const unsigned char *input, size_t count) {
     // Limit accumulation error and storage to short, single-script runs.
@@ -184,18 +186,6 @@ static NSData *independentLine(const unsigned char *input, size_t count) {
     return data;
 }
 
-static CTLineRef createLine(const char *input, size_t length) CF_RETURNS_RETAINED;
-static CTLineRef createLine(const char *input, size_t length) {
-    CFStringRef s = CFStringCreateWithBytes(NULL, (const UInt8 *)input,length,kCFStringEncodingUTF8,false);
-    if (!s) return NULL;
-    CFAttributedStringRef source = CFAttributedStringCreate(NULL,s,(__bridge CFDictionaryRef)lineAttributes);
-    CFRelease(s);
-    if (!source) return NULL;
-    CTLineRef line = CTLineCreateWithAttributedString(source);
-    CFRelease(source);
-    return line;
-}
-
 uint64_t vx_ext_uiLineAdd(uint64_t batch, const char *input) {
     if (!lineStorage || batch != generation) return 0;
     if (lastInput && strcmp(lastInput,input)==0) return lastIndex;
@@ -208,7 +198,9 @@ uint64_t vx_ext_uiLineAdd(uint64_t batch, const char *input) {
     }
     size_t length = p-(const unsigned char *)input;
     id line = independentLine((const unsigned char *)input,length);
-    if (!line) line = CFBridgingRelease(createLine(input,length));
+    if (!line) line = [patterns shape:input length:length fallback:^id{
+        return CFBridgingRelease(VUICreateLine(input,length,lineAttributes));
+    }];
     if (!line) return 0;
     [lineStorage addObject:line];
     free(lastInput);
@@ -223,6 +215,7 @@ static vx_result linesOperation(NSString *op, NSString *key, NSString *value) {
         lineAttributes = @{NSFontAttributeName:VUIFont(key.integerValue,value)};
         lineStorage = [NSMutableArray new];
         prepared = false;
+        patterns = [[VUILabelCache alloc] initWithFont:lineAttributes[NSFontAttributeName]];
         return VUIString(@(++generation).stringValue);
     }
     if (!lineStorage || key.longLongValue != generation) return vx_error("closed line batch");
@@ -230,6 +223,7 @@ static vx_result linesOperation(NSString *op, NSString *key, NSString *value) {
         free(lastInput);
         lastInput = NULL;
         lineStorage = nil;
+        patterns = nil;
         lineAttributes = nil;
         return vx_ok("",0);
     }
@@ -245,13 +239,19 @@ static vx_result linesOperation(NSString *op, NSString *key, NSString *value) {
                        flat->count,0,flat->count,flat->ascent))
             return vx_error("cannot encode line");
     } else {
-        CTLineRef line = (__bridge CTLineRef)object;
+        VUILabelRuns *variant = [object isKindOfClass:VUILabelRuns.class] ? object : nil;
+        CTLineRef line = (__bridge CTLineRef)(variant ? variant.line : object);
+        const CGGlyph *ids = variant.glyphs;
         CGFloat ascent = 0;
         CTLineGetTypographicBounds(line, &ascent, NULL, NULL);
         CFRange range = CTLineGetStringRange(line);
         for (id part in (__bridge NSArray *)CTLineGetGlyphRuns(line)) {
-            if (!appendRun(out, (__bridge CTRunRef)part, range.location, range.length, ascent))
-                return vx_error("cannot encode line");
+            CTRunRef run = (__bridge CTRunRef)part;
+            NSFont *font = ((__bridge NSDictionary *)CTRunGetAttributes(run))[NSFontAttributeName];
+            CFIndex count = CTRunGetGlyphCount(run);
+            if (!encodeRun(out,run,font,ids ?: CTRunGetGlyphsPtr(run),CTRunGetPositionsPtr(run),
+                           count,range.location,range.length,ascent)) return vx_error("cannot encode line");
+            if (ids) ids += count;
         }
     }
     [out appendBytes:"]" length:1];

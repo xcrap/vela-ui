@@ -50,7 +50,7 @@ function executeTask(){
           let total=0
           for(let i=0;i<n;i++){
             const start=view.getUint32(ptr+i*8,true),length=view.getUint32(ptr+i*8+4,true)
-            if(fd!==1||length+output.length>64)throw Error('unexpected worker output')
+            if(fd!==1||length+output.length>(value.startsWith('t')?8194:64))throw Error('unexpected worker output')
             output+=new TextDecoder().decode(new Uint8Array(view.buffer,start,length))
             total+=length
           }
@@ -65,7 +65,8 @@ function executeTask(){
       const input=new TextEncoder().encode('1'+value)
       const address=exports.provide_input(input.length)
       new Uint8Array(exports.memory.buffer,address,input.length).set(input)
-      if(exports.resume_app()||!/^\d{1,19}\n$/.test(output))throw Error('invalid worker result')
+      const valid=value.startsWith('t')?/^t(?:[a-f0-9]{2}){0,4096}\n$/:/^\d{1,19}\n$/
+      if(exports.resume_app()||!valid.test(output))throw Error('invalid worker result')
       self.postMessage(output.trim())
     }catch{self.postMessage('failed')}
   }
@@ -90,7 +91,7 @@ function workers(send,module){
     if(!enabled)return '0Service unavailable in standalone WebAssembly'
     if(op==='task.cancel'){cancel(key);return '1'}
     if(op!=='task.start')return '0Service unavailable in standalone WebAssembly'
-    if(!key.startsWith('ui.task.')||active.has(key)||active.size>=8||!/^\d{1,19}$/.test(value))
+    if(!key.startsWith('ui.task.')||active.has(key)||active.size>=8||!/^(?:\d{1,19}|t(?:[a-f0-9]{2}){0,4096})$/.test(value))
       return '0Invalid task or worker limit reached'
     const source=new Blob(['('+executeTask.toString()+')()'],{type:'text/javascript'})
     const url=URL.createObjectURL(source)

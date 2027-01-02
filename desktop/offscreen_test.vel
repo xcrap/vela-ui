@@ -1,0 +1,32 @@
+import offscreen
+
+fn main() {
+    invalid = offscreen.open(0, 7, 2)
+    if invalid.ok { fail("accepted zero width") }
+    target = offscreen.open(13, 7, 2)?
+    busy = offscreen.open(13, 7, 2)
+    before = offscreen.pixel(target, 0, 0)
+    if before.ok || busy.ok { fail("invalid target state") }
+    offscreen.quad(target, 1, 1, 5, 6, 16711680)?
+    offscreen.quad(target, 3, 5, 20, 7, 255)?
+    full = offscreen.quad(target, 0, 0, 1, 1, 0)
+    if full.ok { fail("overfilled batch") }
+    offscreen.render(target)?
+    outside = offscreen.pixel(target, 13, 5)
+    black = offscreen.pixel(target, 0, 0)?
+    red = offscreen.pixel(target, 1, 6)?
+    blue = offscreen.pixel(target, 3, 5)?
+    edge = offscreen.pixel(target, 12, 6)?
+    if outside.ok || black != 0 || red != 16711680 || blue != 255 || edge != blue {
+        fail("bad pixels, clipping, order or bounds")
+    }
+    offscreen.render(target)?
+    cleared = offscreen.pixel(target, 1, 6)?
+    if cleared != 0 { fail("stale frame") }
+    offscreen.close(target)?
+    next = offscreen.open(1, 1, 1)?
+    stale = offscreen.render(target)
+    if stale.ok { fail("stale generation") }
+    offscreen.close(next)?
+    print("offscreen ok")
+}

@@ -20,6 +20,32 @@ fn cover(i: u64) -> string {
     far = "518C9E"
     near = "254D65"
     light = "FFF5CC"
+    // Give the cheese, bakery and hydrangea stories their own artwork.
+    if i == 10 {
+        return desktop.polygon("DDE4BD", "0 0 1000 0 1000 1000 0 1000") +
+            desktop.polygon("536C57", "0 620 1000 350 1000 1000 0 1000") +
+            desktop.ellipse("324D46", 125, 520, 766, 345) +
+            desktop.polygon("DE873D", "160 452 822 379 822 641 410 767 160 684") +
+            desktop.polygon("F5BA53", "410 511 822 379 822 641 410 767") +
+            desktop.polygon("FFE495", "160 452 504 193 822 379 410 511") +
+            desktop.ellipse("C9793F", 489, 550, 76, 91) + desktop.ellipse("C9793F", 673, 478, 58, 76)
+    }
+    if i == 15 {
+        return desktop.polygon("EFC5A8", "0 0 1000 0 1000 1000 0 1000") +
+            desktop.polygon("805159", "0 615 1000 469 1000 1000 0 1000") +
+            desktop.ellipse("553E49", 90, 529, 831, 354) +
+            desktop.ellipse("B46237", 120, 246, 781, 540) + desktop.ellipse("E4944B", 129, 187, 757, 499) +
+            desktop.polygon("FFDF91", "281 265 395 203 312 496 242 523") +
+            desktop.polygon("FFDF91", "489 190 596 202 474 548 404 565") +
+            desktop.polygon("FFDF91", "667 221 752 263 639 503 584 519")
+    }
+    if i == 11 {
+        return desktop.polygon("BDE2DC", "0 0 1000 0 1000 1000 0 1000") +
+            desktop.polygon("286459", "0 321 451 600 1000 192 1000 1000 0 1000") +
+            desktop.ellipse("5854A3", 130, 244, 439, 585) + desktop.ellipse("767BDA", 491, 368, 412, 535) +
+            desktop.ellipse("A79FEA", 372, 107, 360, 454) + desktop.ellipse("D9CEF8", 455, 205, 95, 119) +
+            desktop.ellipse("C3C5FB", 244, 382, 103, 138) + desktop.ellipse("D6CDFF", 636, 588, 93, 124)
+    }
     n = i % 8
     if n == 1 || n == 5 {
         sky = "E6E7BA"
@@ -368,7 +394,7 @@ fn overview(mut v: stringVector, rows: stringVector, p: theme.Palette, width: u6
     desktop.end(mut v)
 }
 
-fn toolbar(mut v: stringVector, q: table.Query, writer: u64, s: stories.Screen, p: theme.Palette, count: u64, total: u64, width: u64) {
+fn toolbar(mut v: stringVector, q: table.Query, writer: u64, s: stories.Screen, p: theme.Palette, count: u64, total: u64, width: u64, canRestoreFilters: bool) {
     small = width < 680
     if small { desktop.column(mut v, "tools.mobile", 10, 0) }
     desktop.row(mut v, "tools", 10)
@@ -381,7 +407,7 @@ fn toolbar(mut v: stringVector, q: table.Query, writer: u64, s: stories.Screen, 
         if available < 308 { hint = "Search stories" }
         if available < 178 { hint = "Search" }
         kit.search(mut v, "search", hint, q.search)
-        desktop.tooltip(mut v, "Search  ⌘F")
+        desktop.tooltip(mut v, "Search  ⌘F · Start with #food, #nature, #culture or #travel")
         desktop.border(mut v, p.rule)
         desktop.radius(mut v, 7)
         desktop.size(mut v, 0, 36)
@@ -390,6 +416,11 @@ fn toolbar(mut v: stringVector, q: table.Query, writer: u64, s: stories.Screen, 
             desktop.size(mut v, 66, 36)
             desktop.tooltip(mut v, "Clear search and filters (Esc)")
             desktop.shortcut(mut v, "escape")
+        } else if canRestoreFilters {
+            kit.action(mut v, "filters.restore", "Undo", "", kit.Style.Outline, p)
+            desktop.size(mut v, 66, 36)
+            desktop.tooltip(mut v, "Restore previous search and filters")
+            desktop.semantics(mut v, "AXButton", "Undo filter reset")
         }
         if small {
             desktop.end(mut v)
@@ -477,13 +508,26 @@ fn statusBadge(mut v: stringVector, key: string, status: u64, p: theme.Palette) 
     kit.badge(mut v, key, stories.label(status), ink, fill)
 }
 
-fn cell(mut v: stringVector, column: u64, key: string, d: stories.Draft, p: theme.Palette, writer: u64, status: u64) {
+fn cell(mut v: stringVector, column: u64, key: string, d: stories.Draft, p: theme.Palette, writer: u64, status: u64, tag: string) {
     if column == 1 { author(mut v, key, d, p, writer != 0) }
     if column == 2 {
         desktop.row(mut v, key + ".topiccell", 0)
-        desktop.size(mut v, 96, 24)
+        desktop.size(mut v, 96, 32)
+        desktop.clickable(mut v)
+        topic = stories.category(d.topic)
+        prompt = "Filter by " + topic
+        ink = p.muted
+        if tag != "" {
+            prompt = "Clear topic filter"
+            ink = p.active
+            desktop.background(mut v, p.wash)
+        }
+        desktop.semantics(mut v, "AXButton", prompt)
+        desktop.tooltip(mut v, prompt)
+        animation.hoverWithin(mut v, p.wash)
+        desktop.radius(mut v, 6)
         desktop.spacer(mut v, key + ".topic.inset", 12, 0)
-        kit.type(mut v, key + ".topic", stories.category(d.topic), 13, "normal", p.muted)
+        kit.type(mut v, key + ".topic", topic, 13, "medium", ink)
         desktop.end(mut v)
     }
     if column == 3 {
@@ -510,7 +554,7 @@ fn rowHeight(headline: string, width: u64) -> u64 {
     return 62
 }
 
-fn gridRow(mut v: stringVector, d: stories.Draft, s: stories.Screen, p: theme.Palette, checked: bool, width: u64, writer: u64, status: u64) {
+fn gridRow(mut v: stringVector, d: stories.Draft, s: stories.Screen, p: theme.Palette, checked: bool, width: u64, writer: u64, status: u64, tag: string) {
     small = width < 680
     key = "story." + text(d.id)
     scale = theme.density(s.compact)
@@ -567,7 +611,7 @@ fn gridRow(mut v: stringVector, d: stories.Draft, s: stories.Screen, p: theme.Pa
     for j in 1..4 {
         col = j
         if s.swapped && j < 3 { col = 3 - j }
-        if table.visible(s.mask, col) { cell(mut v, col, key, d, p, writer, status) }
+        if table.visible(s.mask, col) { cell(mut v, col, key, d, p, writer, status, tag) }
     }
     if !small { kit.iconButton(mut v, "open." + text(d.id), "Edit story", "chevron.right", p) }
     desktop.end(mut v)
@@ -617,10 +661,10 @@ fn header(mut v: stringVector, q: table.Query, s: stories.Screen, p: theme.Palet
     desktop.end(mut v)
 }
 
-fn library(mut v: stringVector, s: stories.Screen, q: table.Query, writer: u64, selection: table.Selection, rows: stringVector, ids: vector, marks: dict, p: theme.Palette, width: u64) {
+fn library(mut v: stringVector, s: stories.Screen, q: table.Query, writer: u64, selection: table.Selection, rows: stringVector, ids: vector, marks: dict, p: theme.Palette, width: u64, canRestoreFilters: bool) {
     small = width < 680
     bounds = table.page(q, ids.len)
-    toolbar(mut v, q, writer, s, p, table.count(selection, ids.len), ids.len, width)
+    toolbar(mut v, q, writer, s, p, table.count(selection, ids.len), ids.len, width, canRestoreFilters)
     selected = 0
     for i in bounds.start..bounds.stop {
         if table.selected(selection, marks, text(ids[i])) { selected = selected + 1 }
@@ -654,9 +698,10 @@ fn library(mut v: stringVector, s: stories.Screen, q: table.Query, writer: u64, 
             notice.empty(mut v, "empty", "magnifyingglass", "No matching stories", "Try a different search or filter.", "Clear filters", p)
         }
     }
+    tag = stories.topicTag(q.search)
     for i in bounds.start..bounds.stop {
         id = ids[i]
-        gridRow(mut v, stories.read(rows, id), s, p, table.selected(selection, marks, text(id)), width, writer, q.filter)
+        gridRow(mut v, stories.read(rows, id), s, p, table.selected(selection, marks, text(id)), width, writer, q.filter, tag)
     }
     desktop.end(mut v)
     desktop.end(mut v)
@@ -906,7 +951,7 @@ fn dialog(mut v: stringVector, s: stories.Screen, d: stories.Draft, p: theme.Pal
     kit.finishOverlay(mut v)
 }
 
-fn draw(mut v: stringVector, s: stories.Screen, d: stories.Draft, q: table.Query, writer: u64, selection: table.Selection, rows: stringVector, ids: vector, marks: dict, saved: string, width: u64) {
+fn draw(mut v: stringVector, s: stories.Screen, d: stories.Draft, q: table.Query, writer: u64, selection: table.Selection, rows: stringVector, ids: vector, marks: dict, saved: string, width: u64, canRestoreFilters: bool) {
     p = theme.light()
     if s.dark { p = theme.dark() }
     desktop.stack(mut v, "root")
@@ -941,7 +986,7 @@ fn draw(mut v: stringVector, s: stories.Screen, d: stories.Draft, q: table.Query
             visible.mask = 0
             visible.compact = false
         }
-        library(mut v, visible, q, writer, selection, rows, ids, marks, p, width)
+        library(mut v, visible, q, writer, selection, rows, ids, marks, p, width, canRestoreFilters)
     }
     showNotice = s.notice != "" && s.panel == stories.Panel.None
     action = ""
